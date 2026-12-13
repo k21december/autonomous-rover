@@ -1,0 +1,18 @@
+{
+ "name": "map00",
+ "description": "Empty corridor: heading hold and line keeping only",
+ "arena": [
+  -0.2,
+  -0.8,
+  3.8,
+  0.8
+ ],
+ "start": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "goal_x": 3.5,
+ "timeout_s": 30.0,
+ "boxes": []
+}

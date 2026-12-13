@@ -1,0 +1,31 @@
+{
+ "name": "map03",
+ "description": "Two offset boxes, left then right",
+ "arena": [
+  -0.2,
+  -0.8,
+  3.8,
+  0.8
+ ],
+ "start": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "goal_x": 3.5,
+ "timeout_s": 30.0,
+ "boxes": [
+  [
+   1.0,
+   -0.05,
+   1.2,
+   0.3
+  ],
+  [
+   2.3,
+   -0.3,
+   2.5,
+   0.05
+  ]
+ ]
+}

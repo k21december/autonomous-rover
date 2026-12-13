@@ -1,0 +1,31 @@
+{
+ "name": "map05",
+ "description": "Narrow gap: wall across the arena with a 0.45 m opening left of the line",
+ "arena": [
+  -0.2,
+  -0.8,
+  3.8,
+  0.8
+ ],
+ "start": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "goal_x": 3.5,
+ "timeout_s": 30.0,
+ "boxes": [
+  [
+   1.6,
+   -0.8,
+   1.75,
+   -0.05
+  ],
+  [
+   1.6,
+   0.4,
+   1.75,
+   0.8
+  ]
+ ]
+}
