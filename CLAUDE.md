@@ -1,0 +1,5 @@
+# Goal
+
+Design an ESP32 rover the same way as autonomous-drone. 1) Firmware in C++: differential-drive control of 4 DC motors through PWM motor drivers, ultrasonic obstacle avoidance, one portable control-step function shared with a simulator. 2) A closed-loop simulator (motor, chassis and sensor models with noise) with record/replay and measured results: obstacle-avoidance success over a fixed set of maps, path error, reaction time. 3) A KiCad board: ESP32, motor drivers, separate motor and logic power rails with decoupling, sensor headers. ERC 0, then install Freerouting and route to DRC 0 errors and 0 unconnected, then Gerbers. 4) A parametric Onshape chassis built through the API (keys in Vault): motor mounts, battery bay, sensor brackets, board mount from the KiCad hole positions; check fit and clearances. 5) README with design decisions, results tables, and what is simulated versus built. Every phase needs a check command. Don't order or quote anything.
+
+Krishaan must be able to explain every design choice in an interview.

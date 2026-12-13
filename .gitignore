@@ -1,0 +1,6 @@
+build/
+.pio/
+__pycache__/
+*.env
+.env
+.build/
