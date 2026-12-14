@@ -66,8 +66,8 @@ PIN_TABLE = {
 
 NETCLASSES = {
     "Power": {"track_width": 1.0, "clearance": 0.3, "via_diameter": 0.8,
-              "nets": {"VBAT", "VM", "GND_MOT", "GND"}},
-    "Power3V3": {"track_width": 0.5, "nets": {"+3V3"}},
+              "nets": {"VBAT", "VM", "GND_MOT"}},
+    "Power3V3": {"track_width": 0.5, "nets": {"+3V3", "GND"}},  # logic GND only returns buck + 3V3 current
     "Default": {"track_width": 0.25, "clearance": 0.2, "nets": set()},
 }
 
