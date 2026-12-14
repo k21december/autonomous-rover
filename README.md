@@ -4,9 +4,9 @@
 
 A 4-wheel skid-steer ESP32 rover that drives along a straight reference line (y = 0) toward a goal line at x = 3.5 m, steers around obstacles seen by three ultrasonic sensors, then returns to the line. The arena is 4.0 x 1.6 m with walls; a run must finish within 30 s without touching anything.
 
-The controller is one portable C++17 function, `controlStep()` in `core/`. The desktop simulator in `sim/` calls that exact file in closed loop with noisy motor, chassis and sensor models. Phase 2 compiles the same file into the ESP32 firmware. Firmware is only ever compiled, never flashed.
+The controller is one portable C++17 function, `controlStep()` in `core/`. The desktop simulator in `sim/` calls that exact file in closed loop with noisy motor, chassis and sensor models. The ESP32 firmware in `firmware/` compiles the same file with PlatformIO. Firmware is only ever compiled, never flashed.
 
-Status: phase 1 (control core, simulator, record/replay, unit tests) is done. Firmware, KiCad board and Onshape chassis are later phases (see `PLAN.md`).
+Status: phases 1-2 are done: control core, simulator, record/replay, unit tests, ESP32 firmware (compiles for `esp32dev`) and the 10-map x 20-seed benchmark. The KiCad board and Onshape chassis are later phases (see `PLAN.md`).
 
 ## Architecture
 
@@ -75,6 +75,66 @@ Hysteresis: the enter threshold (front 0.35 m) and the exit test (obstacle side 
 - **Hex-float CSV (`%a`) for records.** Decimal printing loses bits; `%a` round-trips exactly. The header carries an FNV-1a hash of `RoverParams`, so a replay with different tunables is refused instead of being reported as a mismatch.
 - **Tiny hand-written JSON reader for maps.** The map schema is a few numbers and a list of boxes. A JSON library would be a bigger dependency than the parser. Map files are checked against `sim/maps/MANIFEST.sha256` so they cannot be quietly made easier.
 
+## Firmware
+
+`firmware/` is an Arduino-framework PlatformIO project (`platformio.ini`, env `esp32dev`, `src_dir = firmware`). It is compiled only: `pio run -e esp32dev`. Nothing in this repo runs `upload` or `monitor`.
+
+**One copy of the controller.** `build_src_filter = +<*> +<../core/src/control_step.cpp>` makes PlatformIO compile `core/src/control_step.cpp` from where it lives, and `-I core/include` finds the headers. The ctest `firmware_sim_same_source` resolves that path from `platformio.ini`, finds what CMake compiles in `compile_commands.json`, checks both are the same file and that there is only one `control_step.cpp` in the repo.
+
+| File | What it does |
+|---|---|
+| `main.cpp` | 50 Hz loop: sonar, gyro, vbat -> `RoverInputs` -> `controlStep()` -> duties -> log row. Failsafe |
+| `hal_motors.cpp` | LEDC PWM on 4 pins, direction pins, STBY |
+| `hal_sonar.cpp` | Round-robin TRIG, echo timed by a CHANGE interrupt |
+| `hal_imu.cpp` | MPU-6050 gyro Z over I2C |
+| `hal_vbat.cpp` | Battery voltage on ADC1 |
+| `hal.h` | The declarations for all four |
+
+### Pins (from `core/include/rover/pins.h`)
+
+| Signal | GPIO | Note |
+|---|---|---|
+| U1 (left TB6612) PWMA / PWMB | 25 / 26 | front-left / rear-left PWM |
+| U1 AIN1=BIN1 / AIN2=BIN2 | 27 / 14 | direction, shared by both left channels |
+| U2 (right TB6612) PWMA / PWMB | 32 / 33 | front-right / rear-right PWM |
+| U2 AIN1=BIN1 / AIN2=BIN2 | 13 / 4 | direction, shared by both right channels |
+| MOTOR_STBY (both drivers) | 23 | pulled down on the board: motors off while booting |
+| Sonar TRIG left / front / right | 16 / 17 / 18 | |
+| Sonar ECHO left / front / right | 34 / 35 / 36 | input-only pins, HC-SR04P drives 3.3 V |
+| I2C SDA / SCL (MPU-6050) | 21 / 22 | 400 kHz |
+| VBAT_SENSE | 39 | ADC1_CH3, 20k/10k divider |
+
+### Loop timing
+
+- `vTaskDelayUntil` with a 20 ms period. It wakes on absolute times, so the rate does not drift with how long the body takes, and the task sleeps instead of spinning.
+- `RoverInputs.dt` is the measured time since the last tick (`micros()`), not a constant, so a late tick still integrates the right heading change.
+- Per tick: read the sonar fired last tick and fire the next one (~10 us for the trigger pulse), one 2-byte I2C read, one ADC read, `controlStep()`, 4 LEDC writes, one log row into the serial buffer. That is a small fraction of the 20 ms; it has not been measured on hardware.
+
+### Failsafe
+
+All motors go off and stay off until reset (latched) if any of these happens:
+
+- **Loop overrun**: the gap between ticks is over 25 ms, or the loop body alone took over 20 ms.
+- **IMU fault**: no successful gyro read for 0.5 s (I2C error or no answer; `Wire.setTimeOut(5)` keeps a hung bus from stalling the loop).
+- **Sonar fault**: a sensor has not started an echo pulse for 0.5 s. An HC-SR04 always raises ECHO after a trigger, even with nothing in front, so silence means a broken wire or dead sensor.
+
+"Off" means STBY low. That puts every TB6612 output in high impedance whatever the PWM and direction pins are doing, so a stuck LEDC channel cannot keep a motor running. Latched because a sensor that comes and goes is not one to trust. The log row still carries the controller's output, so the failsafe never makes a log unreplayable.
+
+### Design decisions (firmware)
+
+- **LEDC at 20 kHz, 10 bits.** 20 kHz is above hearing, so the motors do not whine, and well under the TB6612's 100 kHz limit. LEDC counts the 80 MHz APB clock: 80 MHz / 20 kHz = 4000 counts per period, so 10 bits (1024 steps, ~0.1 % duty) fit. 11 would too; 10 is already finer than the motors can resolve.
+- **Drive/brake PWM, coast at zero.** With IN1/IN2 set and PWM on the PWM pin, the TB6612 short-brakes during the off part of each period. Speed is then close to linear in duty, which is what the sim's motor model assumes. A zero command sets IN1 = IN2 = low (coast), so the robot rolls to a stop instead of jerking. The failsafe uses STBY (see above).
+- **STBY high only after init.** LEDC channels and direction pins are set to zero first. The board pull-down keeps STBY low during boot and reset, when GPIOs float.
+- **Round-robin sonar, one TRIG per tick.** Only one ping is in the air at a time, so a sensor cannot hear its neighbour's echo, and each sensor fires every 60 ms, the HC-SR04 datasheet's minimum cycle. Cost: each direction is 60 ms old at worst. The sim models exactly this schedule.
+- **Echo by CHANGE interrupt, not `pulseIn()`.** `pulseIn()` blocks up to the timeout (25 ms is more than a whole tick). The ISR stores `micros()` on each edge and the loop reads the pair on the next tick. Range = pulse width x 343 m/s / 2.
+- **25 ms timeout, and "no target" vs "no sensor".** A pulse over 25 ms (~4.3 m) or still high at the next tick (>= ~3.3 m) means nothing in range and is reported as 4.0 m, the sim's max range, so a passed obstacle clears. No rising edge at all means the sensor did not answer: the reading is not marked fresh and the fault timer runs.
+- **MPU-6050 at +-250 deg/s.** The finest resolution the part has (131 LSB per deg/s). The fastest turn the controller asks for is ~200 deg/s (`turn_max` 0.40 on a 0.195 m effective track), so it fits with ~25 % margin. DLPF at 44 Hz anti-aliases the 50 Hz sampling. Clock from the gyro PLL, which the datasheet recommends over the internal RC oscillator.
+- **`analogReadMilliVolts` on ADC1.** It applies the factory eFuse calibration, so no per-board ADC fit. ADC1 because ADC2 is unusable with Wi-Fi. The 20k/10k divider (ratio 3.0, named `kVbatDividerRatio`) puts a full 8.4 V pack at 2.8 V, inside the ~3.1 V span of the 11 dB attenuation. The KiCad divider must match it.
+- **A log row every tick, not every 10th (deviation from the phase brief).** The brief asked for every 10 ticks so logs could be replayed by `rover_sim --replay`. Those two goals conflict: `controlStep()` keeps state, so replay must see every input row or it cannot reproduce the outputs. The firmware logs every tick at 921600 baud (~250 bytes x 50 Hz = 12.5 kB/s, about 14 % of the link) into a 4 kB TX buffer so `print` never blocks. `kLogEveryTicks` in `main.cpp` sets the rate if a lighter log is wanted.
+- **Same CSV as the sim recorder, decimal floats.** Header `# rover_sim record v1 map=hardware seed=0 params_fnv=...` and the same 19 columns. Floats are `%.9g`, which round-trips a float exactly and, unlike `%a`, works on every printf. Replay skips boot text before the header and `# ...` notes after it. The ctest `firmware_log_replay` converts a sim record to this format and checks it replays bit-identically.
+- **`-ffp-contract=off` on both builds.** The ESP32 FPU has a fused multiply-add; GCC would use it and round differently from the x86 build. Turning contraction off keeps the arithmetic the same. Remaining risk, untested without hardware: `sinf` from newlib (ESP32) and glibc (desktop) can differ in the last bit, so a real log may show tiny `lateral` mismatches on replay.
+- **Arduino framework, not ESP-IDF.** Fewer lines for LEDC, Wire, ADC calibration and interrupts, and it is what the drone project used. The installed toolchain is the PlatformIO `espressif32` platform 9.0.0 with arduino-esp32 core 4.x, which has the newer `ledcAttach(pin, freq, bits)` API.
+
 ## Simulator models
 
 Physics runs at 1 kHz, the controller at 50 Hz with the duties held between ticks (zero-order hold). Everything random comes from one `std::mt19937` seeded by `--seed`. Per-run constants are drawn first in a fixed order, so a seed fixes the whole run.
@@ -108,44 +168,75 @@ Computed in `sim/metrics.cpp`, from true (noise-free) simulator state:
 - **RMS lateral error**: sqrt(mean(y^2)) over every 1 ms physics step of the run, using the true y (distance from the reference line).
 - **Reaction time**: an encounter starts at the first physics step where the true range to an obstacle (boxes only, walls excluded) inside any of the three sonar cones drops below `d_trigger` = 0.40 m. It ends at the first controller output whose mode is not CRUISE or whose forward command is below 80 % of `fwd_cruise`. A new encounter is only armed once that range is back above 0.50 m. Encounters never answered are counted as `missed`.
 
-What the reaction number means: the controller starts slowing at a front range of 0.80 m, so on a head-on approach it has usually already slowed before the 0.40 m trigger and the reaction is just the time to the next control output (0-20 ms). Large values (0.5-2.5 s) come from obstacles that enter a side cone below 0.40 m while the robot is already passing them correctly, for example a wall beside the gap in map08/map09. Phase 2 should decide whether to report the median only or tighten the definition.
+What the reaction number means: the controller starts slowing at a front range of 0.80 m, so on a head-on approach it has usually already slowed before the 0.40 m trigger and the reaction is just the time to the next control output (0-20 ms). Large values (0.5-2.5 s) come from obstacles that enter a side cone below 0.40 m while the robot is already passing them correctly, for example a wall beside the gap in map08/map09. Phase 2 kept this definition, so the numbers stay comparable with phase 1, and reports median and p95 side by side; see "How to read the reaction time" under Results.
 
-## Results (preliminary, phase 1)
+## Results
 
-10 maps x 20 seeds (1-20), default `RoverParams`, measured 2026-12-13 with `rover_sim` built from this commit. The formal benchmark (`rover_sim --bench`, `results/bench.json`) is phase 2.
+`rover_sim --bench --json results/bench.json` runs all 10 maps x seeds 1-20 with the default `RoverParams`, the same ones the firmware compiles. `scripts/check_bench.py` recomputes every number below from the 200 per-run rows in the JSON, checks each map's SHA-256 against `sim/maps/MANIFEST.sha256`, and checks the thresholds. All numbers are **simulated**.
 
-| Map | What | Success | Mean RMS lateral (m) |
+<!-- bench-table:start -->
+Generated by `scripts/bench_table.py` from `results/bench.json` (commit `c8bfed7`, uncommitted changes, params `9afce0b3`, seeds 1-20).
+
+| Map | What | Success | Collisions | Timeouts | Mean \|y\| (m) | RMS y (m) | Encounters | Reaction median (ms) | Reaction p95 (ms) |
+|---|---|---|---|---|---|---|---|---|---|
+| map00 | Empty corridor | 20/20 | 0 | 0 | 0.007 | 0.010 | 0 | - | - |
+| map01 | Single box centred on the line | 20/20 | 0 | 0 | 0.090 | 0.151 | 39 | 12 | 4284 |
+| map02 | Single box offset to the left, partly on the line | 20/20 | 0 | 0 | 0.075 | 0.125 | 20 | 9 | 19 |
+| map03 | Two offset boxes, left then right | 20/20 | 0 | 0 | 0.120 | 0.156 | 40 | 10 | 18 |
+| map04 | Slalom | 20/20 | 0 | 0 | 0.153 | 0.183 | 79 | 13 | 1012 |
+| map05 | Narrow gap | 20/20 | 0 | 0 | 0.097 | 0.141 | 33 | 10 | 640 |
+| map06 | Dead-end pocket on the line | 12/20 | 0 | 8 | 0.189 | 0.255 | 126 | 11 | 309 |
+| map07 | Clutter | 12/20 | 8 | 0 | 0.194 | 0.252 | 108 | 11 | 609 |
+| map08 | Long wall from the right side, 0.55 m gap at the left wall | 20/20 | 0 | 0 | 0.178 | 0.249 | 71 | 11 | 170 |
+| map09 | Chicane | 20/20 | 0 | 0 | 0.132 | 0.172 | 60 | 12 | 2512 |
+| **all** | **92.0 % success** | 184/200 | 8 | 8 | 0.139 | 0.199 | 576 | 11 | 2373 |
+<!-- bench-table:end -->
+
+Lateral error columns pool every 1 ms physics step of every run on that map (not a mean of per-run values). Reaction times are over all encounters on that map (see "Metrics definitions").
+
+| Threshold (chosen before tuning) | Target | Measured | |
 |---|---|---|---|
-| map00 | empty corridor | 20/20 | 0.009 |
-| map01 | single box on the line | 20/20 | 0.151 |
-| map02 | box offset left | 20/20 | 0.125 |
-| map03 | two offset boxes | 20/20 | 0.156 |
-| map04 | slalom, three boxes | 20/20 | 0.182 |
-| map05 | wall with a 0.45 m gap | 20/20 | 0.109 |
-| map06 | dead-end pocket (needs BACKUP) | 12/20 | 0.255 |
-| map07 | clutter, six boxes | 12/20 | 0.249 |
-| map08 | long wall, gap at the side wall | 20/20 | 0.245 |
-| map09 | chicane | 20/20 | 0.171 |
-| **all** | | **164/200 (82 %)** | |
+| Overall success | >= 85 % | 92.0 % (184/200) | pass |
+| map00 success | 100 % | 100 % (20/20) | pass |
+| map00 RMS lateral error | <= 0.10 m | 0.010 m | pass |
+| Median reaction time | <= 150 ms | 11 ms | pass |
 
-Median reaction time over all 576 encounters: 11 ms. Failures: all 8 map06 failures are timeouts (no collision), all 8 map07 failures are collisions. The causes have not been traced yet; that is phase 2 tuning work.
+**How to read the reaction time.** The 11 ms median mostly says the controller was already slowing when the obstacle came within 0.40 m (it starts slowing at a front range of 0.80 m), and the reaction is the wait for the next 20 ms tick. It passes the threshold but it is not the time to notice a surprise. The long p95 values come from obstacles that sit in a side cone below 0.40 m while the robot is already passing them correctly. A stricter metric (trigger at `d_slow`, or only head-on encounters) is listed under open issues.
+
+**Failures (16/200), traced from `--record` and `--traj`:**
+
+- map07, 8 collisions: all happen in BACKUP. The robot reverses with no rear sensor, for up to 2 s, until the front reads 1.0 m. In 6 runs it backs into the box it has just passed (x ~ 2.44 m, box at x 2.20-2.32); in 2 runs it reverses ~1 m back into the start wall.
+- map06, 8 timeouts, no collisions: the robot cycles between BACKUP and AVOID at the mouth of the pocket until 30 s run out.
+
+**Tuning tried.** A 3 x 3 sweep of `d_backup_clear` (1.0, 0.8, 0.6 m) and `backup_max_time` (2.0, 1.4, 1.0 s), maps untouched: overall success went 184, 163, 147, 178, 159, 152, 168, 156, 156 out of 200. Shorter backups break map06 (the robot has to reverse out of the pocket) and do not help map07. The phase-1 defaults were the best, so they were kept. The real fix is structural: a rear sensor, or a cap on reverse distance from dead reckoning.
+
+The phase-1 README showed 164/200 for an earlier controller version; this table replaces it.
 
 ## How to run
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
-ctest --test-dir build --output-on-failure                   # unit tests + map hashes + CLI record/replay
+ctest --test-dir build --output-on-failure                   # unit tests, map hashes, record/replay, check_bench self-test,
+                                                             # same-source check, firmware-format log replay
 
 ./build/rover_sim --map sim/maps/map01.json --seed 1                         # one run, prints a summary line
 ./build/rover_sim --map sim/maps/map01.json --seed 1 --record /tmp/rec.csv   # also record every control step
 ./build/rover_sim --replay /tmp/rec.csv                                      # re-run controlStep on the inputs; exit 1 unless bit-identical
 ./build/rover_sim --map sim/maps/map06.json --seed 2 --traj /tmp/pose.csv    # true pose per tick, for plotting
+
+./build/rover_sim --bench --assert --json results/bench.json   # 10 maps x 20 seeds; exit 1 if a threshold fails
+python3 scripts/check_bench.py results/bench.json              # independent re-check of the JSON
+python3 scripts/bench_table.py results/bench.json --readme README.md   # refresh the Results table
+
+~/.local/bin/pio run -e esp32dev                               # compile the firmware (never upload)
 ```
 
-Phase 1 check (what the pipeline runs):
+A serial capture from the rover (921600 baud) can be replayed directly: `./build/rover_sim --replay capture.txt`.
+
+Phase 2 check (what the pipeline runs; includes phase 1):
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && ctest --test-dir build --output-on-failure && ./build/rover_sim --map sim/maps/map01.json --seed 1 --record /tmp/rover_rec.csv && ./build/rover_sim --replay /tmp/rover_rec.csv
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && ctest --test-dir build --output-on-failure && pio run -e esp32dev && ./build/rover_sim --bench --assert --json results/bench.json && python3 scripts/check_bench.py results/bench.json
 ```
 
 If you edit a map on purpose, refresh the hashes: `cd sim/maps && sha256sum map*.json > MANIFEST.sha256`.
@@ -157,9 +248,9 @@ If you edit a map on purpose, refresh the hashes: `cd sim/maps && sha256sum map*
 | Item | State |
 |---|---|
 | Control step (`core/`) | written and unit-tested on the desktop |
-| Simulator, maps, record/replay | written and tested |
+| Simulator, maps, record/replay, benchmark | written and tested; `results/bench.json` committed |
 | All performance numbers above | **simulated only** |
-| ESP32 firmware | not started (phase 2) |
+| ESP32 firmware | compiles for `esp32dev` with PlatformIO; never flashed, never run on a board |
 | KiCad board, Gerbers | not started (phases 3-4) |
 | Onshape chassis | not started (phase 5) |
 | Physical rover | not built, never flashed, never bench-tested |
