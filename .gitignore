@@ -4,3 +4,7 @@ __pycache__/
 *.env
 .env
 .build/
+hardware/kicad/*-backups/
+hardware/kicad/fp-info-cache
+hardware/kicad/*.kicad_prl
+hardware/kicad/#auto_saved_files#
