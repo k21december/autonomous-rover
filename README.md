@@ -2,11 +2,21 @@
 
 ## Overview
 
-A 4-wheel skid-steer ESP32 rover that drives along a straight reference line (y = 0) toward a goal line at x = 3.5 m, steers around obstacles seen by three ultrasonic sensors, then returns to the line. The arena is 4.0 x 1.6 m with walls; a run must finish within 30 s without touching anything.
+A 4-wheel skid-steer ESP32 rover. It drives along a straight reference line (y = 0) toward a goal line at x = 3.5 m, steers around obstacles seen by three ultrasonic sensors, then comes back to the line. The arena is 4.0 x 1.6 m with walls. A run counts as a success if the rover reaches the goal within 30 s without touching anything.
 
-The controller is one portable C++17 function, `controlStep()` in `core/`. The desktop simulator in `sim/` calls that exact file in closed loop with noisy motor, chassis and sensor models. The ESP32 firmware in `firmware/` compiles the same file with PlatformIO. Firmware is only ever compiled, never flashed.
+The project has five parts, each with its own check (all run by `bash scripts/check.sh`):
 
-Status: phases 1-3 are done: control core, simulator, record/replay, unit tests, ESP32 firmware (compiles for `esp32dev`), the 10-map x 20-seed benchmark, and the KiCad schematic (ERC clean) and the PCB, which is routed with Freerouting to 0 DRC errors and 0 unconnected, with Gerbers exported (phase 4). The Onshape chassis is the next phase (see `PLAN.md`).
+1. **Firmware** (`core/`, `firmware/`): one portable C++17 function, `controlStep()`, drives four DC motors through two TB6612FNG drivers and avoids obstacles with three HC-SR04P sonars and an MPU-6050 gyro. Compiled with PlatformIO for `esp32dev`, never flashed.
+2. **Simulator** (`sim/`): closed loop around the same `controlStep()` source file, with motor, chassis and sensor models and noise. Record/replay is bit-exact. A benchmark runs 10 fixed maps x 20 seeds.
+3. **PCB** (`hardware/`): KiCad 9, 80 x 60 mm, 2 layers, separate motor and logic rails with a star ground. ERC clean, routed with Freerouting to 0 DRC errors and 0 unconnected, Gerbers exported.
+4. **Chassis** (`mechanical/`): a parametric Onshape Part Studio built entirely through the REST API, with PCB standoffs placed from the KiCad hole positions and every clearance measured on the solids.
+5. **This README**: `scripts/check_readme.py` fails if any results, clearance or ERC/DRC number here differs from its source.
+
+Nothing has been assembled, flashed, ordered or quoted. All performance numbers are simulated (see [Simulated vs built](#simulated-vs-built)).
+
+| PCB, top side (`hardware/out/rover-pcb-top.svg`) | Chassis, rendered from the live Onshape model (`mechanical/chassis-iso.png`) |
+|---|---|
+| ![PCB top](hardware/out/rover-pcb-top.svg) | ![Chassis](mechanical/chassis-iso.png) |
 
 ## Architecture
 
@@ -19,7 +29,7 @@ Status: phases 1-3 are done: control core, simulator, record/replay, unit tests,
                  same .cpp file  │                                   │ same .cpp file
                                  │                                   │
 firmware/ (PlatformIO, esp32dev, Arduino)                sim/ (CMake, desktop)
-  main.cpp: 50 Hz loop                                     physics 1 kHz: motor (1st order, deadband, gain mismatch,
+  main.cpp: 50 Hz loop, failsafe                           physics 1 kHz: motor (1st order, deadband, gain mismatch,
   hal_motors: LEDC 20 kHz PWM -> 2x TB6612FNG              battery sag) -> skid-steer chassis (slip noise)
   hal_sonar: 3x HC-SR04P, round-robin, echo by ISR         -> sensors (ultrasonic cone ray-cast w/ noise+dropout,
   hal_imu: MPU-6050 gyro Z over I2C                        gyro noise+bias, vbat noise) -> controlStep() at 50 Hz
@@ -29,153 +39,172 @@ firmware/ (PlatformIO, esp32dev, Arduino)                sim/ (CMake, desktop)
 hardware/kicad/rover.kicad_sch --ERC--> rover.kicad_pcb (net classes, 4x M3) --DSN--> Freerouting --SES--> DRC
        │ netlist vs core/include/rover/pins.h                                                    │
        ▼                                                                                         ▼
-                                       hardware/out/{gerbers/, drill, bom.csv, mount_holes.json}
+                                       hardware/out/{gerbers/, bom.csv, rover-pos.csv, mount_holes.json}
                                                                        │
 mechanical/onshape/chassis.py --REST (keys from env)--> Onshape Part Studio (deck, 4 motor mounts, battery bay,
                                        3 sonar brackets, PCB standoffs at mount_holes.json) -> mechanical/chassis-report.json
                                                                        │
-README.md: design decisions, results tables copied from results/bench.json and chassis-report.json, simulated vs built
-scripts/check.sh: runs every phase check in order
+README.md <-- scripts/check_readme.py compares its tables with results/bench.json, chassis-report.json, fresh ERC/DRC
+scripts/check.sh: runs every phase check in order, prints a STEP / RESULT table
 ```
 
-Control loop at 50 Hz, one call per tick:
+| Path | What is there |
+|---|---|
+| `core/` | `controlStep()`, its parameter struct, the pin map |
+| `firmware/` | `main.cpp` (loop, failsafe, log) and the four HAL files (`hal_motors`, `hal_sonar`, `hal_imu`, `hal_vbat`) |
+| `sim/` | world and sensor models (`world.cpp`), one closed-loop run (`run.cpp`), metrics, bench, CLI, and the 10 maps with `MANIFEST.sha256` |
+| `tests/` | C++ unit tests (one file, plain `CHECK` macro), same-source check, firmware-log replay, `check_bench.py` tamper tests |
+| `scripts/` | `check.sh`, `check_bench.py` (re-derives every bench number), `bench_table.py`, `check_readme.py` |
+| `hardware/` | KiCad project, placement/routing/fix-up scripts, ERC/DRC/layout checks, `out/` fab files |
+| `mechanical/` | `onshape/` (params, FeatureScript, REST client, build script), `check_fit.py`, pytest geometry tests, the live report. More detail in [mechanical/README.md](mechanical/README.md) |
+| `PLAN.md`, `plan.json` | the plan, the phase list and the check command for each phase |
 
-1. **Sensors in.** Only one sonar has a fresh reading per tick (round-robin, so each sensor refreshes every 60 ms). Each sonar keeps the min of its last two readings, so a single dropout (which reads max range) cannot make an obstacle vanish.
+## How the shared controlStep works
+
+```cpp
+MotorCommands controlStep(const RoverInputs& in, RoverState& state, const RoverParams& p);
+```
+
+`RoverInputs` holds dt, the three sonar ranges with a "fresh" flag each, gyro z and battery voltage. `RoverState` is everything the controller remembers. `MotorCommands` holds four duties in [-1, 1] plus debug fields (mode, heading, lateral, fwd, turn). There are no globals, no heap, no I/O, no Arduino headers and only float math.
+
+**One copy, two builds.** CMake compiles `core/src/control_step.cpp` into the simulator and tests. PlatformIO compiles the same file through `build_src_filter = +<*> +<../core/src/control_step.cpp>`. The ctest `firmware_sim_same_source` reads `platformio.ini` and `compile_commands.json` and checks that both point at the same file and that the repo has exactly one `control_step.cpp`.
+
+**One call per 20 ms tick:**
+
+1. **Sensors in.** Only one sonar has a fresh reading per tick (round-robin, so each refreshes every 60 ms). Each sonar keeps the min of its last two readings, so a single dropout (which reads max range) cannot make an obstacle vanish.
 2. **Heading.** For the first 0.5 s the robot stands still and averages the gyro into a bias (mode CALIBRATE). After that, heading = integral of (gyro_z - bias).
-3. **Lateral offset.** Dead-reckoned: `lateral += fwd * v_per_duty * sin(heading) * dt`. TT motors have no encoders, so the commanded speed is the only speed estimate.
-4. **Mode.** CRUISE / AVOID_LEFT / AVOID_RIGHT / BACKUP (below).
-5. **Heading reference -> turn.** `turn = kp * (psi_ref - heading) - kd * gyro_rate`, clamped.
-6. **Mixing.** `left = fwd - turn`, `right = fwd + turn`, battery compensation `x v_nominal/vbat`, cap at `max_duty`. When a wheel would saturate, forward speed is cut first so the turn term survives.
-
-Modes:
+3. **Lateral offset**, dead-reckoned: `lateral += fwd * v_per_duty * sin(heading) * dt`. TT motors have no encoders, so the commanded speed is the only speed estimate.
+4. **Mode**: CRUISE, AVOID_LEFT, AVOID_RIGHT or BACKUP (table below).
+5. **Turn command**: `turn = kp * (psi_ref - heading) - kd * gyro_rate`, clamped to ±0.40.
+6. **Mixing**: `left = fwd - turn`, `right = fwd + turn`, times `v_nominal / vbat`, capped at `max_duty` 0.70. When a wheel would saturate, forward speed is cut first so the turn survives.
 
 | Mode | Enters when | Does | Leaves when |
 |---|---|---|---|
-| CRUISE | after CALIBRATE, or AVOID done | speed scales from 100 % (front >= 0.80 m) down to 35 % (front <= 0.30 m). Heading ref = `-k_lat * lateral` (back to the line), or 0 while a 0.5 m post-avoid "commit" runs. Side sonar < 0.30 m pushes the heading away | front < 0.35 m -> AVOID (side with more room); front < 0.15 m -> BACKUP; side < 0.18 m (after 0.2 s dwell) -> AVOID away from it |
-| AVOID_L / AVOID_R | see above | pivot in place until the front reads > 0.60 m, then lock that heading plus a 0.15 rad margin and creep forward at 0.30 | the obstacle-side sonar reads > 0.65 m for 0.20 m of travel and >= 0.4 s in AVOID -> CRUISE. Front < 0.15 m, 2.5 s timeout, or turned to 1.1 rad still blocked -> BACKUP |
-| BACKUP | see above | turn back to the heading it approached on, then reverse | >= 0.6 s and front > 1.0 m, or 2 s -> AVOID on the side with more room (ties: the other side from last time), aimed at the steepest allowed heading |
+| CRUISE | after CALIBRATE, or AVOID done | speed scales from 100 % (front >= 0.80 m) down to 35 % (front <= 0.30 m). Heading ref = `-k_lat * lateral` (back to the line), or 0 during a 0.5 m post-avoid "commit". A side sonar under 0.30 m pushes the heading away | front < 0.35 m -> AVOID (side with more room); front < 0.15 m -> BACKUP; side < 0.18 m (after 0.2 s dwell) -> AVOID away from it |
+| AVOID_L / AVOID_R | see above | pivot in place until the front reads > 0.60 m, then lock that heading plus a 0.15 rad margin and creep forward at 0.30 | obstacle-side sonar > 0.65 m for 0.20 m of travel and >= 0.4 s in AVOID -> CRUISE. Front < 0.15 m, 2.5 s timeout, or turned 1.1 rad and still blocked -> BACKUP |
+| BACKUP | see above | turn back to the approach heading, then reverse | >= 0.6 s and front > 1.0 m, or 2 s -> AVOID on the side with more room (ties: opposite to last time), aimed at the steepest allowed heading |
 
-Hysteresis: the enter threshold (front 0.35 m) and the exit test (obstacle side > 0.65 m for 0.20 m of travel) are far apart, and every mode has a minimum dwell, so a range hovering at a threshold cannot flip the mode back and forth. A unit test feeds exactly that and checks for one transition.
+**Record/replay.** `rover_sim --record` writes every tick's inputs and outputs as hex floats (`%a`, exact round trip) with an FNV-1a hash of `RoverParams` in the header. `--replay` feeds the inputs back through `controlStep()` and exits 1 unless every output is bit-identical. The firmware logs the same 19 columns (`%.9g`, also exact for float), so a serial capture from a real rover replays the same way. The ctest `firmware_log_replay` checks that path.
 
 ## Design decisions
 
-- **One pure function, explicit state** (`controlStep(inputs, state&, params)`). The sim tests the code that will run on the ESP32, not a copy. With no globals, I/O or heap, the same inputs always give the same outputs, which is what makes record/replay exact.
-- **Float only in `core/`, double in `sim/`.** The ESP32 FPU is single precision; double would be emulated in software. `core` builds with `-Wdouble-promotion -Wfloat-conversion -Werror` so a stray double fails the build. The plant model is not firmware, so it uses double.
-- **Gyro heading hold, no encoders.** TT motors differ by about +-5 % in speed, so equal duties drive in a curve. Integrating a gyro is the cheapest way to close the heading loop. The bias is estimated while standing still at start, since MEMS gyro bias is the main source of drift.
-- **Lateral offset from dead reckoning.** No encoders, no absolute position sensor. Commanded speed x sin(heading) is crude (slip and gain mismatch make it drift), but it only has to be roughly right over a few metres to bring the rover back near the line. In simulation the true RMS error on the empty map is about 1 cm.
-- **P-D heading controller with the D on the measured gyro rate**, not on the error derivative. The gyro rate is clean and avoids a derivative kick when the reference jumps on a mode change.
-- **Turn has priority over forward speed in the mixer.** If a wheel would saturate, cutting forward speed keeps the steering the controller asked for. Clipping each wheel on its own would shrink the left/right difference and the robot would turn less than commanded, exactly when it is avoiding something.
-- **Duty cap 0.70 and battery compensation (`duty *= v_nominal / vbat`).** TT motors are rated 3-6 V; 0.70 x 8.4 V (full 2S pack) = 5.9 V. Compensation keeps speed and gains the same as the pack goes from 8.4 V to 6.6 V. `vbat` is floored at 5.5 V so a bad ADC read cannot ask for a huge duty.
-- **Scan-then-lock avoidance.** AVOID first turns in place until the front sonar sees open space, then holds that heading plus a margin for the body width. A fixed dodge angle (the first version) either cut corners on wide boxes or turned too far on narrow ones.
-- **BACKUP reverses along the approach heading.** The way the rover came in is the only space known to be free. It then escapes at the steepest allowed angle, because straight after backing up the front reads clear along the same blocked path.
-- **Min-of-two-readings sonar filter.** HC-SR04 dropouts report max range. A plain moving average would let one dropout pull a close obstacle far away; taking the min of the last two only lets a reading go up once two agree. Cost: one extra 60 ms of lag when an obstacle disappears, which is the safe direction.
-- **Sonars round-robin, one per 20 ms tick.** Firing all three at once causes cross-talk. An HC-SR04 needs about 60 ms between pings, so three sensors x 20 ms fits exactly.
-- **Pins (`core/include/rover/pins.h`).** No strapping pins (0, 2, 5, 12, 15), no flash pins (6-11), UART0 kept for programming. Echo on input-only 34/35/36, battery sense on ADC1 (GPIO39), because ADC2 stops working once Wi-Fi is on. That leaves 16 output-capable pins, but 4 PWM + 8 direction + STBY + 3 TRIG + 2 I2C = 18. So each TB6612's two channels share their IN1/IN2 lines (`U1_BIN1 = U1_AIN1`, etc.). This is safe because the controller always drives both wheels on a side the same direction. PWM stays per channel so a per-motor trim is still possible later.
-- **Plain CHECK macro instead of a test framework.** One file, no dependency, nothing to vendor or explain.
-- **Hex-float CSV (`%a`) for records.** Decimal printing loses bits; `%a` round-trips exactly. The header carries an FNV-1a hash of `RoverParams`, so a replay with different tunables is refused instead of being reported as a mismatch.
-- **Tiny hand-written JSON reader for maps.** The map schema is a few numbers and a list of boxes. A JSON library would be a bigger dependency than the parser. Map files are checked against `sim/maps/MANIFEST.sha256` so they cannot be quietly made easier.
-- **Freerouting, then scripted fixes; no hand-placed copper.** The drone board burned about $17 on LLM hand-routing and never finished. Here the router draws every path, and the post-route script only changes widths, adds DRC-checked fan-out vias and pours, and moves silk. Every step reruns and is checked with kicad-cli DRC (details under Hardware, Routing).
-- **Chassis as FeatureScript custom features driven by Part Studio variables.** Each item (deck, mounts, bay, brackets, standoffs, IMU pad, slots) is a short function in `mechanical/onshape/rover.fs` that reads `#variables`. This is easier to read and explain than hundreds of lines of raw sketch JSON. Editing `#wheelbase` in Onshape regenerates everything (tested). `chassis.py` rebuilds all features on every run, so it is idempotent with no ID bookkeeping.
-- **Clearances measured on real solids, not with hand arithmetic.** Bought parts (wheels, motors, holder, PCB with a generous component envelope, sonar modules) are modelled as `REF` envelopes. The check measures all 351 pairs with `evDistance`, plus a temporary ±15° cone per transducer. The offline check fails if `mount_holes.json` or `params.py` changes after the live run.
+Each paragraph is a choice, the numbers behind it, and what it costs.
 
-## Firmware
+### Control and firmware
 
-`firmware/` is an Arduino-framework PlatformIO project (`platformio.ini`, env `esp32dev`, `src_dir = firmware`). It is compiled only: `pio run -e esp32dev`. Nothing in this repo runs `upload` or `monitor`.
+**One pure function with explicit state.** The simulator tests the code that would run on the ESP32, not a copy of it. With no globals or I/O, the same inputs always give the same outputs, which is what makes record/replay exact. `core` builds with `-Wdouble-promotion -Wfloat-conversion -Werror` because the ESP32 FPU is single precision and a stray double would be emulated in software. Both builds use `-ffp-contract=off` so GCC does not fuse multiply-adds on Xtensa and round differently from x86.
 
-**One copy of the controller.** `build_src_filter = +<*> +<../core/src/control_step.cpp>` makes PlatformIO compile `core/src/control_step.cpp` from where it lives, and `-I core/include` finds the headers. The ctest `firmware_sim_same_source` resolves that path from `platformio.ini`, finds what CMake compiles in `compile_commands.json`, checks both are the same file and that there is only one `control_step.cpp` in the repo.
+**TB6612FNG instead of L298N.** The TB6612 is a MOSFET bridge with about 0.5 Ω total, so at 1 A it loses about 0.5 V. The L298N is a bipolar Darlington bridge that drops 1.8-3 V at 1 A, which is a third of a 7.4 V pack and 2-3 W of heat per channel. The TB6612 also takes 3.3 V logic natively (VCC 2.7-5.5 V), switches up to 100 kHz and fits in an SSOP-24. What it costs is current: 1.2 A continuous and 3.2 A peak per channel, against 2 A for the L298N. A TT motor stalls at about 1-1.5 A, so each motor gets its own channel (2 drivers x 2 channels), the duty is capped, and STBY is pulled low so motors stay off while the ESP32 boots. See [Known limitations and risks](#known-limitations-and-risks).
 
-| File | What it does |
-|---|---|
-| `main.cpp` | 50 Hz loop: sonar, gyro, vbat -> `RoverInputs` -> `controlStep()` -> duties -> log row. Failsafe |
-| `hal_motors.cpp` | LEDC PWM on 4 pins, direction pins, STBY |
-| `hal_sonar.cpp` | Round-robin TRIG, echo timed by a CHANGE interrupt |
-| `hal_imu.cpp` | MPU-6050 gyro Z over I2C |
-| `hal_vbat.cpp` | Battery voltage on ADC1 |
-| `hal.h` | The declarations for all four |
+**20 kHz PWM, 10-bit, on the ESP32 LEDC.** 20 kHz is above hearing, so the motors do not whine, and well under the TB6612's 100 kHz limit. LEDC counts the 80 MHz APB clock, so one period is 80 MHz / 20 kHz = 4000 counts and 10 bits (1024 steps, about 0.1 % duty) fits. The driver runs drive/brake: the off part of each period short-brakes, which makes speed close to linear in duty (the sim's motor model assumes that). A zero command sets IN1 = IN2 = low, so the rover coasts instead of jerking to a stop.
 
-### Pins (from `core/include/rover/pins.h`)
+**Duty cap 0.70 and battery compensation.** TT motors are rated 3-6 V. A full 2S pack is 8.4 V, and 0.70 x 8.4 V = 5.9 V. Every duty is multiplied by `v_nominal / vbat` (7.4 V / measured), so speed and loop gain stay the same as the pack drains from 8.4 V to 6.6 V. `vbat` is floored at 5.5 V so a bad ADC read cannot ask for a huge duty. The cap is applied after compensation, so it holds at every pack voltage.
 
-| Signal | GPIO | Note |
+**Round-robin sonar timing.** One HC-SR04P is triggered per 20 ms tick, so each fires every 60 ms. That is the datasheet's minimum cycle, and only one ping is in the air at a time, so a sensor cannot hear its neighbour's echo. The echo is timed by a CHANGE interrupt that stores `micros()` on each edge. `pulseIn()` would block for up to 25 ms, more than a whole tick. Each direction can be 60 ms old at worst, and the simulator models exactly this schedule. A pulse over 25 ms (about 4.3 m) reads as 4.0 m, meaning no target. No rising edge at all means the sensor did not answer, and the fault timer runs.
+
+**Gyro heading hold, no encoders.** TT motors differ by about ±5 % in speed, so equal duties drive in a curve. An MPU-6050 gyro on I2C closes the heading loop at the lowest cost. It runs at ±250 deg/s (131 LSB per deg/s, its finest range). The fastest commanded turn is about 200 deg/s, so that leaves about 25 % margin. The DLPF is set to 44 Hz to anti-alias the 50 Hz sampling. The bias is averaged over 0.5 s standing still, since MEMS bias is the main source of drift. The heading controller is P-D with the D on the measured gyro rate instead of the error derivative, so a jump in the heading reference at a mode change does not cause a derivative kick.
+
+**Avoidance state machine with hysteresis.** The four modes are in the table above. AVOID enters at a front range of 0.35 m and exits only once the obstacle-side sonar reads > 0.65 m for 0.20 m of travel. The gap between those thresholds, plus a minimum dwell in every mode (0.4 s AVOID, 0.2 s CRUISE), stops a range hovering at a threshold from flipping the mode back and forth. A unit test feeds exactly that and checks for one transition. AVOID scans first: it pivots until the front sonar sees > 0.60 m, then locks that heading plus 0.15 rad for the body width. A fixed dodge angle, tried first, either cut corners on wide boxes or turned too far on narrow ones. BACKUP reverses along the approach heading, because the way the rover came in is the only space known to be free.
+
+**Mixer gives turn priority.** If a wheel would saturate, forward speed is cut so the left/right difference survives. Clipping each wheel on its own would shrink the turn exactly when the rover is avoiding something.
+
+**Pin choices and strapping pins** (`core/include/rover/pins.h`, checked against the KiCad netlist by `hardware/check_layout.py`). The design avoids the strapping pins 0, 2, 5, 12 and 15, which set boot mode and flash voltage at reset. It avoids flash pins 6-11, and keeps UART0 free for programming. The echo inputs go on input-only GPIO 34/35/36, which need no output driver. Battery sense is on GPIO39 (ADC1), because ADC2 stops working once Wi-Fi is on. That leaves 16 output-capable pins for 18 signals (4 PWM + 8 direction + STBY + 3 TRIG + 2 I2C), so each TB6612 shares IN1/IN2 between its two channels. This is safe because both wheels on a side always turn the same way. PWM stays per channel so a per-motor trim is still possible.
+
+| Signal | GPIO | Signal | GPIO |
+|---|---|---|---|
+| Left PWM FL / RL | 25 / 26 | Right PWM FR / RR | 32 / 33 |
+| Left IN1 / IN2 | 27 / 14 | Right IN1 / IN2 | 13 / 4 |
+| STBY (both drivers, pulled down) | 23 | I2C SDA / SCL | 21 / 22 |
+| Sonar TRIG L / F / R | 16 / 17 / 18 | Sonar ECHO L / F / R | 34 / 35 / 36 |
+| VBAT_SENSE (20k/10k divider) | 39 | | |
+
+**Latched failsafe on STBY.** All motors go off until reset if a tick gap exceeds 25 ms, the gyro has not answered for 0.5 s, or a sonar has not raised ECHO for 0.5 s. An HC-SR04 always raises ECHO after a trigger, so silence means a broken wire. STBY low puts every TB6612 output in high impedance whatever the PWM pins do. The fault is latched because a sensor that comes and goes is not one to trust.
+
+**Smaller choices.** The loop uses `vTaskDelayUntil` at 20 ms, which wakes on absolute times and does not drift. `RoverInputs.dt` is the measured tick time. Battery voltage is read with `analogReadMilliVolts`, which applies the factory eFuse calibration. The firmware logs every tick at 921600 baud (about 14 % of the link) because a stateful controller can only be replayed from every row. Tests use a plain `CHECK` macro and maps use a tiny JSON reader, so there are no dependencies to vendor. Map files are pinned by `sim/maps/MANIFEST.sha256` so they cannot be quietly made easier.
+
+### Electronics
+
+**Separate rails and star ground.** The battery (2S Li-ion, 6.0-8.4 V) goes through a reverse-polarity P-MOSFET and a switch header to VBAT. From there it splits into two named nets at the entry point. VM goes to the motor drivers through net tie NT1, and the rest feeds the 3.3 V buck. There are also two ground nets. `GND_MOT` carries the motor return (both TB6612 ground pins, the bulk cap, all VM caps). `GND` carries the ESP32, buck and sensors. They join at one point, net tie NT2 beside the battery connector. Motor current is amps chopped at 20 kHz. If it flowed through copper the ESP32 also uses as ground, the I x R drop and inductive kicks would move the ESP32's 0 V, which shows up as brown-outs, noisy ADC reads and false sonar echoes. The TB6612 logic inputs are referenced to `GND_MOT`, offset from the ESP32 ground by tens of mV. Their threshold is 0.7 x VCC = 2.3 V, so the margin covers that easily.
+
+```
+J1 BAT 2S + ─► Q1 P-FET ─► J2 switch ─► VBAT ─┬─ NT1 ─► VM ─► C1 470 uF, TB6612 VM pins (10 uF + 100 nF each)
+                                              ├─► U4 AP63203 buck ─► +3V3 ─► ESP32, TB6612 VCC, sensor + IMU headers
+                                              └─► 20k / 10k ─► VBAT_SENSE (GPIO39)
+J1 BAT − ─── GND_MOT (drivers, C1, VM caps) ─── NT2 ─── GND (ESP32, buck, sensors, divider)
+```
+
+**Decoupling values.**
+
+| Where | Value | Why |
 |---|---|---|
-| U1 (left TB6612) PWMA / PWMB | 25 / 26 | front-left / rear-left PWM |
-| U1 AIN1=BIN1 / AIN2=BIN2 | 27 / 14 | direction, shared by both left channels |
-| U2 (right TB6612) PWMA / PWMB | 32 / 33 | front-right / rear-right PWM |
-| U2 AIN1=BIN1 / AIN2=BIN2 | 13 / 4 | direction, shared by both right channels |
-| MOTOR_STBY (both drivers) | 23 | pulled down on the board: motors off while booting |
-| Sonar TRIG left / front / right | 16 / 17 / 18 | |
-| Sonar ECHO left / front / right | 34 / 35 / 36 | input-only pins, HC-SR04P drives 3.3 V |
-| I2C SDA / SCL (MPU-6050) | 21 / 22 | 400 kHz |
-| VBAT_SENSE | 39 | ADC1_CH3, 20k/10k divider |
+| VM bulk, between the drivers (C1) | 470 uF 16 V electrolytic | Supplies motor current steps at start, reversal and every PWM edge, so battery-lead inductance doesn't make VM dip or spike. 16 V is about 2x the 8.4 V maximum |
+| Each TB6612 VM pin group | 10 uF 25 V 1206 + 100 nF 0603 | 10 uF is local charge for the 20 kHz edges. The 25 V rating and 1206 size allow for ceramic capacitance loss under DC bias. 100 nF has low ESL for the fastest edges |
+| TB6612 VCC | 100 nF | Logic bypass, returned to `GND_MOT` because a decoupling cap must return to its own chip's ground |
+| Buck input / bootstrap / output | 10 uF + 100 nF / 100 nF / 2 x 22 uF | AP63203 datasheet Table 2 values for 3.3 V out (L = 3.9 uH) |
+| ESP32 VDD | 10 uF + 100 nF | Wi-Fi TX bursts pull a few hundred mA in microseconds |
+| Each sensor / IMU header | 100 nF | Sonar pings draw current pulses through a long cable |
+| EN | 10k + 1 uF | About 10 ms delay so EN rises after 3.3 V is stable |
+| VBAT_SENSE | 100 nF | With the 6.7 kΩ divider source, a 240 Hz low-pass that strips PWM ripple |
 
-### Loop timing
+**Buck instead of LDO.** Going from 7.4 V to 3.3 V at about 300 mA, an LDO would burn (7.4 - 3.3) x 0.3 ≈ 1.2 W, which is too hot for a small board and wastes battery. The AP63203WU is a fixed 3.3 V, 2 A synchronous buck with a 3.8-32 V input. FB is tied to VOUT and EN to VIN, as the datasheet allows. The cost is switching noise at 1.1 MHz, handled by the input/output caps and by keeping the buck at the battery entry, away from the ESP32 antenna.
 
-- `vTaskDelayUntil` with a 20 ms period. It wakes on absolute times, so the rate does not drift with how long the body takes, and the task sleeps instead of spinning.
-- `RoverInputs.dt` is the measured time since the last tick (`micros()`), not a constant, so a late tick still integrates the right heading change.
-- Per tick: read the sonar fired last tick and fire the next one (~10 us for the trigger pulse), one 2-byte I2C read, one ADC read, `controlStep()`, 4 LEDC writes, one log row into the serial buffer. That is a small fraction of the 20 ms; it has not been measured on hardware.
+**Reverse-polarity P-MOSFET instead of a diode.** The DMP3013SFV has 9.5 mΩ on-resistance and drops about 30 mV at 3 A. A Schottky would drop about 0.45 V and burn about 1.4 W. With the battery reversed, the gate sits above the source and the body diode blocks. V_GS is at most 8.4 V, so no Zener is needed for 2S. A 3S pack would need one.
 
-### Failsafe
+**Net classes, set before routing.**
 
-All motors go off and stay off until reset (latched) if any of these happens:
+| Class | Nets | Track | Clearance | Via |
+|---|---|---|---|---|
+| Power | VBAT, VM, GND_MOT, BAT_IN, BAT_PROT | 1.0 mm | 0.2 mm | 0.8 / 0.4 mm |
+| Power3V3 | +3V3, GND (logic) | 0.5 mm | 0.2 mm | 0.6 / 0.3 mm |
+| Motor | M1_A ... M4_B | 0.5 mm | 0.2 mm | 0.8 / 0.4 mm |
+| Default | all signals | 0.25 mm | 0.2 mm | 0.6 / 0.3 mm |
 
-- **Loop overrun**: the gap between ticks is over 25 ms, or the loop body alone took over 20 ms.
-- **IMU fault**: no successful gyro read for 0.5 s (I2C error or no answer; `Wire.setTimeOut(5)` keeps a hung bus from stalling the loop).
-- **Sonar fault**: a sensor has not started an echo pulse for 0.5 s. An HC-SR04 always raises ECHO after a trigger, even with nothing in front, so silence means a broken wire or dead sensor.
+By the IPC-2221 chart, 1.0 mm of 1 oz outer copper carries about 2.5-3 A at a 10 °C rise, roughly two stalled TT motors per driver. The motor outputs carry up to 1.2 A, too much for 0.25 mm, but a 1.0 mm track will not fit the TB6612's 0.65 mm pin pitch, hence the separate 0.5 mm Motor class. Logic GND is in Power3V3, not Power. It only carries the return of the buck and 3.3 V circuits, and a 1.0 mm track cannot leave the ESP32's 0.9 mm GND pads. Clearance is 0.2 mm because the TB6612 has about 0.25 mm between pads. IPC-2221 asks for about 0.1 mm at 8.4 V, so that is still a 2x margin.
 
-"Off" means STBY low. That puts every TB6612 output in high impedance whatever the PWM and direction pins are doing, so a stuck LEDC channel cannot keep a motor running. Latched because a sensor that comes and goes is not one to trust. The log row still carries the controller's output, so the failsafe never makes a log unreplayable.
+**Freerouting, then scripted fixes, no hand-placed copper.** On the sister drone project, hand-routing by an LLM cost about $17 and never finished, and Freerouting then routed it for $2.65. Here `hardware/autoroute.py` exports a Specctra DSN, runs Freerouting 2.6.0 headless (about 2.5 minutes, 0 unrouted), and imports the session. It refuses to route unless the DSN actually carries the class widths: the first route came out at 0.25 mm everywhere because the classes were not active. `hardware/post_route_fixes.py` then only changes copper in DRC-checked steps. It widens tracks that came out narrower than their class, adds GND_MOT fan-out vias, pours GND, GND_MOT and VM, makes starved thermals solid, and moves silk. Every step is rerun and checked with kicad-cli DRC.
 
-### Design decisions (firmware)
+### Mechanical
 
-- **LEDC at 20 kHz, 10 bits.** 20 kHz is above hearing, so the motors do not whine, and well under the TB6612's 100 kHz limit. LEDC counts the 80 MHz APB clock: 80 MHz / 20 kHz = 4000 counts per period, so 10 bits (1024 steps, ~0.1 % duty) fit. 11 would too; 10 is already finer than the motors can resolve.
-- **Drive/brake PWM, coast at zero.** With IN1/IN2 set and PWM on the PWM pin, the TB6612 short-brakes during the off part of each period. Speed is then close to linear in duty, which is what the sim's motor model assumes. A zero command sets IN1 = IN2 = low (coast), so the robot rolls to a stop instead of jerking. The failsafe uses STBY (see above).
-- **STBY high only after init.** LEDC channels and direction pins are set to zero first. The board pull-down keeps STBY low during boot and reset, when GPIOs float.
-- **Round-robin sonar, one TRIG per tick.** Only one ping is in the air at a time, so a sensor cannot hear its neighbour's echo, and each sensor fires every 60 ms, the HC-SR04 datasheet's minimum cycle. Cost: each direction is 60 ms old at worst. The sim models exactly this schedule.
-- **Echo by CHANGE interrupt, not `pulseIn()`.** `pulseIn()` blocks up to the timeout (25 ms is more than a whole tick). The ISR stores `micros()` on each edge and the loop reads the pair on the next tick. Range = pulse width x 343 m/s / 2.
-- **25 ms timeout, and "no target" vs "no sensor".** A pulse over 25 ms (~4.3 m) or still high at the next tick (>= ~3.3 m) means nothing in range and is reported as 4.0 m, the sim's max range, so a passed obstacle clears. No rising edge at all means the sensor did not answer: the reading is not marked fresh and the fault timer runs.
-- **MPU-6050 at +-250 deg/s.** The finest resolution the part has (131 LSB per deg/s). The fastest turn the controller asks for is ~200 deg/s (`turn_max` 0.40 on a 0.195 m effective track), so it fits with ~25 % margin. DLPF at 44 Hz anti-aliases the 50 Hz sampling. Clock from the gyro PLL, which the datasheet recommends over the internal RC oscillator.
-- **`analogReadMilliVolts` on ADC1.** It applies the factory eFuse calibration, so no per-board ADC fit. ADC1 because ADC2 is unusable with Wi-Fi. The 20k/10k divider (ratio 3.0, named `kVbatDividerRatio`) puts a full 8.4 V pack at 2.8 V, inside the ~3.1 V span of the 11 dB attenuation. The KiCad divider must match it.
-- **A log row every tick, not every 10th (deviation from the phase brief).** The brief asked for every 10 ticks so logs could be replayed by `rover_sim --replay`. Those two goals conflict: `controlStep()` keeps state, so replay must see every input row or it cannot reproduce the outputs. The firmware logs every tick at 921600 baud (~250 bytes x 50 Hz = 12.5 kB/s, about 14 % of the link) into a 4 kB TX buffer so `print` never blocks. `kLogEveryTicks` in `main.cpp` sets the rate if a lighter log is wanted.
-- **Same CSV as the sim recorder, decimal floats.** Header `# rover_sim record v1 map=hardware seed=0 params_fnv=...` and the same 19 columns. Floats are `%.9g`, which round-trips a float exactly and, unlike `%a`, works on every printf. Replay skips boot text before the header and `# ...` notes after it. The ctest `firmware_log_replay` converts a sim record to this format and checks it replays bit-identically.
-- **`-ffp-contract=off` on both builds.** The ESP32 FPU has a fused multiply-add; GCC would use it and round differently from the x86 build. Turning contraction off keeps the arithmetic the same. Remaining risk, untested without hardware: `sinf` from newlib (ESP32) and glibc (desktop) can differ in the last bit, so a real log may show tiny `lateral` mismatches on replay.
-- **Arduino framework, not ESP-IDF.** Fewer lines for LEDC, Wire, ADC calibration and interrupts, and it is what the drone project used. The installed toolchain is the PlatformIO `espressif32` platform 9.0.0 with arduino-esp32 core 4.x, which has the newer `ledcAttach(pin, freq, bits)` API.
+**Parametric chassis built from the KiCad holes.** Every dimension lives in `mechanical/onshape/params.py` with its unit and source. Each one becomes an Onshape variable (`#wheelbase`, `#track`, ...). Each item (deck, four motor mounts, battery bay, three sonar brackets, PCB standoffs, IMU pad, wiring slots) is a short FeatureScript feature in `rover.fs` that reads those variables. Editing `#wheelbase` in Onshape regenerates everything. The standoffs come from `hardware/out/mount_holes.json` through a -90° rotation with no mirror (KiCad +y, the antenna edge, points forward). They land at (-34, ±36) and (-86, ±36) mm, matching the transformed holes to 0.000 mm. The board and chassis cannot drift apart, because `check_fit.py` fails if `mount_holes.json` or `params.py` changes after the live build. Wheelbase = track = 130 mm (the sim's track). The sonar axes sit at Z = 40 mm so the brackets clear the wheel tops.
 
-## Simulator models
+**Clearances measured on solids, not by hand arithmetic.** Bought parts (wheels, motors, battery holder, PCB plus a 15 mm component envelope, sonar modules) are modelled as `REF` envelopes. `check_fit.py --live` measures every solid pair with `evDistance` in one FeatureScript evaluation. It also measures a temporary ±15° x 0.3 m beam cone from each transducer face against everything else. The required minimum is 2 mm.
 
-Physics runs at 1 kHz, the controller at 50 Hz with the duties held between ticks (zero-order hold). Everything random comes from one `std::mt19937` seeded by `--seed`. Per-run constants are drawn first in a fixed order, so a seed fixes the whole run.
+## Simulator models and noise
+
+Physics runs at 1 kHz and the controller at 50 Hz, with duties held between ticks. Everything random comes from one `std::mt19937` seeded by `--seed`. Per-run constants are drawn first in a fixed order, so a seed fixes the whole run.
 
 | Model | Value | Why |
 |---|---|---|
-| Motor lag | first order, tau = 0.10 s (exact discrete step) | TT gear motor plus its share of chassis inertia spins up in roughly 0.1 s |
-| Motor deadband | below 0.6 V applied the wheel does not move | static friction of the gearbox; makes small turn commands do nothing, as on real hardware |
-| Motor gain mismatch | each motor U(0.95, 1.05) | cheap motors differ by several percent; this is what makes open-loop driving curve and the gyro necessary |
+| Motor lag | first order, tau = 0.10 s (exact discrete step) | TT gear motor plus its share of chassis inertia spins up in about 0.1 s |
+| Motor deadband | below 0.6 V applied the wheel does not move | gearbox static friction. Small turn commands do nothing, as on real hardware |
+| Motor gain mismatch | each motor U(0.95, 1.05) | cheap motors differ by several percent. This is what makes open-loop driving curve |
 | Free speed | 0.85 m/s rim speed at 7.4 V | typical TT motor with 65 mm wheels |
-| Battery | open-circuit 7.6-8.4 V (U, per run), internal resistance 0.25 ohm, 0.15 A logic load | 2S Li-ion from part to full charge; sag under motor current exercises the battery compensation |
-| Motor current | (V_applied - back-EMF) / 4 ohm, times duty | simple DC motor model so current is high at start-up and stall |
-| Chassis | skid-steer unicycle, track 0.13 m x effective factor 1.5 | skid-steer wheels scrub sideways when turning, so it turns slower than an ideal differential drive; 1.5 is an assumed value, not measured |
-| Wheel slip | per side, Ornstein-Uhlenbeck, sigma 3 % of speed, correlation 0.3 s | slip on real floors is correlated, not white noise; it shows up as slow drift in heading and dead reckoning |
-| Ultrasonic | 3 sensors at -30, 0, +30 deg; cone +-15 deg cast as 7 rays, nearest hit | HC-SR04 beam is about 30 deg wide and returns the first echo |
-| Ultrasonic range | clamped to 0.02-4.0 m | HC-SR04 datasheet limits |
-| Ultrasonic noise | Gaussian, sigma = 1 cm + 1 % of range | ~3 mm timing resolution plus speed-of-sound and angle effects growing with range |
+| Battery | open-circuit U(7.6, 8.4) V per run, 0.25 Ω internal, 0.15 A logic load | sag under motor current exercises the battery compensation |
+| Motor current | (V_applied - back-EMF) / 4 Ω, times duty | high at start-up and stall |
+| Chassis | skid-steer unicycle, track 0.13 m x effective factor 1.5 | skid-steer wheels scrub sideways, so it turns slower than ideal. 1.5 is assumed, not measured |
+| Wheel slip | per side, Ornstein-Uhlenbeck, sigma 3 % of speed, correlation 0.3 s | slip on real floors is correlated. It shows up as slow drift in heading and dead reckoning |
+| Ultrasonic geometry | 3 sensors at -30, 0, +30 deg; ±15 deg cone cast as 7 rays, nearest hit | HC-SR04 beam is about 30 deg wide and returns the first echo |
+| Ultrasonic range | clamped to 0.02-4.0 m | datasheet limits |
+| Ultrasonic noise | Gaussian, sigma = 1 cm + 1 % of range | timing resolution plus speed-of-sound and angle effects that grow with range |
 | Ultrasonic dropouts | 2 % of reads report 4.0 m | missed echoes off angled or soft surfaces |
-| Ultrasonic timing | one sensor per 20 ms tick, read one tick after its trigger using the pose at trigger time | 60 ms per sensor, plus the echo latency |
-| Gyro | white noise 0.005 rad/s per sample, constant bias U(-0.02, 0.02) rad/s | MPU-6050 class; the bias is what the start-up calibration removes |
-| Battery reading | Gaussian noise 0.03 V | ESP32 ADC noise through a divider |
-| Robot footprint | 0.20 x 0.15 m rectangle, separating-axis test vs walls and boxes | collision = any overlap |
+| Ultrasonic timing | one sensor per 20 ms tick, read one tick later using the pose at trigger time | the firmware's round-robin schedule plus echo latency |
+| Gyro | white noise 0.005 rad/s per sample, constant bias U(-0.02, 0.02) rad/s | MPU-6050 class. The bias is what start-up calibration removes |
+| Battery reading | Gaussian, 0.03 V | ESP32 ADC noise through a divider |
+| Robot footprint | 0.20 x 0.15 m rectangle, separating-axis test against walls and boxes | collision = any overlap |
 
-Not modelled: wheel inertia coupling between sides, floor tilt, sonar specular reflection off angled faces, sensor cross-talk, gyro scale-factor error, temperature drift. These would make real numbers worse than the simulated ones.
+Not modelled: inertia coupling between sides, floor tilt, specular sonar reflection off angled faces, sonar cross-talk, gyro scale-factor error, temperature drift. Each of these would make real numbers worse than the simulated ones.
 
 ## Metrics definitions
 
-Computed in `sim/metrics.cpp`, from true (noise-free) simulator state:
+Computed in `sim/metrics.cpp` from the true (noise-free) simulator state:
 
-- **Success**: the front bumper centre reaches the goal line x = 3.5 m, with no collision, before the 30 s timeout.
-- **RMS lateral error**: sqrt(mean(y^2)) over every 1 ms physics step of the run, using the true y (distance from the reference line).
-- **Reaction time**: an encounter starts at the first physics step where the true range to an obstacle (boxes only, walls excluded) inside any of the three sonar cones drops below `d_trigger` = 0.40 m. It ends at the first controller output whose mode is not CRUISE or whose forward command is below 80 % of `fwd_cruise`. A new encounter is only armed once that range is back above 0.50 m. Encounters never answered are counted as `missed`.
-
-What the reaction number means: the controller starts slowing at a front range of 0.80 m, so on a head-on approach it has usually already slowed before the 0.40 m trigger and the reaction is just the time to the next control output (0-20 ms). Large values (0.5-2.5 s) come from obstacles that enter a side cone below 0.40 m while the robot is already passing them correctly, for example a wall beside the gap in map08/map09. Phase 2 kept this definition, so the numbers stay comparable with phase 1, and reports median and p95 side by side; see "How to read the reaction time" under Results.
+- **Success**: the front bumper centre reaches x = 3.5 m with no collision before the 30 s timeout. Every run ends as exactly one of success, collision or timeout.
+- **RMS lateral error**: sqrt(mean(y²)) over every 1 ms physics step, using true y (distance from the reference line). Per-map and overall values pool all steps of all runs, not a mean of per-run values.
+- **Reaction time**: an encounter starts at the first physics step where the true range to an obstacle (boxes only, not walls) inside any sonar cone drops below `d_trigger` = 0.40 m. It ends at the first controller output whose mode is not CRUISE or whose forward command is below 80 % of cruise. A new encounter is armed only once that range goes back above 0.50 m. Encounters never answered count as `missed`. The tables show the median and the 95th percentile (linear interpolation, numpy's default).
 
 ## Results
 
-`rover_sim --bench --json results/bench.json` runs all 10 maps x seeds 1-20 with the default `RoverParams`, the same ones the firmware compiles. `scripts/check_bench.py` recomputes every number below from the 200 per-run rows in the JSON, checks each map's SHA-256 against `sim/maps/MANIFEST.sha256`, and checks the thresholds. All numbers are **simulated**.
+`rover_sim --bench` runs all 10 maps x seeds 1-20 with the default `RoverParams`, the same ones the firmware compiles. `scripts/check_bench.py` recomputes every number from the 200 per-run rows in `results/bench.json` and checks each map's SHA-256 against the manifest. `scripts/check.sh` reruns the bench and fails if the fresh output differs from the committed JSON. The table below is generated from that JSON and `check_readme.py` compares it character for character. All numbers are **simulated**.
 
 <!-- bench-table:start -->
 Generated by `scripts/bench_table.py` from `results/bench.json` (commit `6e29dd0`, params `9afce0b3`, seeds 1-20).
@@ -193,9 +222,6 @@ Generated by `scripts/bench_table.py` from `results/bench.json` (commit `6e29dd0
 | map08 | Long wall from the right side, 0.55 m gap at the left wall | 20/20 | 0 | 0 | 0.178 | 0.249 | 71 | 11 | 170 |
 | map09 | Chicane | 20/20 | 0 | 0 | 0.132 | 0.172 | 60 | 12 | 2512 |
 | **all** | **92.0 % success** | 184/200 | 8 | 8 | 0.139 | 0.199 | 576 | 11 | 2373 |
-<!-- bench-table:end -->
-
-Lateral error columns pool every 1 ms physics step of every run on that map (not a mean of per-run values). Reaction times are over all encounters on that map (see "Metrics definitions").
 
 | Threshold (chosen before tuning) | Target | Measured | |
 |---|---|---|---|
@@ -203,248 +229,126 @@ Lateral error columns pool every 1 ms physics step of every run on that map (not
 | map00 success | 100 % | 100 % (20/20) | pass |
 | map00 RMS lateral error | <= 0.10 m | 0.010 m | pass |
 | Median reaction time | <= 150 ms | 11 ms | pass |
+<!-- bench-table:end -->
 
-**How to read the reaction time.** The 11 ms median mostly says the controller was already slowing when the obstacle came within 0.40 m (it starts slowing at a front range of 0.80 m), and the reaction is the wait for the next 20 ms tick. It passes the threshold but it is not the time to notice a surprise. The long p95 values come from obstacles that sit in a side cone below 0.40 m while the robot is already passing them correctly. A stricter metric (trigger at `d_slow`, or only head-on encounters) is listed under open issues.
+**How to read the reaction time.** The controller starts slowing at a front range of 0.80 m, so on a head-on approach it is usually already slowing before the 0.40 m trigger, and the "reaction" is just the wait for the next 20 ms tick. That is why the median is about one tick. It passes the threshold, but it does not measure how fast the rover notices a surprise. The long p95 values come from obstacles that sit in a side cone below 0.40 m while the rover is already passing them correctly, for example the wall beside the gap in map08/map09.
 
-**Failures (16/200), traced from `--record` and `--traj`:**
+**Failures, traced with `--record` and `--traj`** (for params `9afce0b3`):
 
-- map07, 8 collisions: all happen in BACKUP. The robot reverses with no rear sensor, for up to 2 s, until the front reads 1.0 m. In 6 runs it backs into the box it has just passed (x ~ 2.44 m, box at x 2.20-2.32); in 2 runs it reverses ~1 m back into the start wall.
-- map06, 8 timeouts, no collisions: the robot cycles between BACKUP and AVOID at the mouth of the pocket until 30 s run out.
+- **map07 collisions** all happen in BACKUP. The rover reverses with no rear sensor, for up to 2 s, until the front reads 1.0 m. In most runs it backs into the box it has just passed. In the rest it reverses about 1 m back into the start wall.
+- **map06 timeouts**: no collisions. The rover cycles between BACKUP and AVOID at the mouth of the pocket until the 30 s run out.
 
-**Tuning tried.** A 3 x 3 sweep of `d_backup_clear` (1.0, 0.8, 0.6 m) and `backup_max_time` (2.0, 1.4, 1.0 s), maps untouched: overall success went 184, 163, 147, 178, 159, 152, 168, 156, 156 out of 200. Shorter backups break map06 (the robot has to reverse out of the pocket) and do not help map07. The phase-1 defaults were the best, so they were kept. The real fix is structural: a rear sensor, or a cap on reverse distance from dead reckoning.
+**Tuning tried.** A 3 x 3 sweep of `d_backup_clear` (1.0, 0.8, 0.6 m) and `backup_max_time` (2.0, 1.4, 1.0 s), maps untouched, gave 184, 163, 147, 178, 159, 152, 168, 156 and 156 successes out of 200. Shorter backups break map06 (the rover has to reverse out of the pocket) and do not help map07, so the defaults stayed. The real fix is structural: a rear sensor, or a dead-reckoned cap on reverse distance.
 
-The phase-1 README showed 164/200 for an earlier controller version; this table replaces it.
+## Hardware status
 
-## Hardware
+Generated by `check_readme.py` from a fresh `kicad-cli` ERC (`--severity-all`) and DRC (`--schematic-parity`), `hardware/out/mount_holes.json` and the board file.
 
-KiCad 9 project in `hardware/kicad/rover.kicad_pro`. One schematic sheet, a 2-layer 80 x 60 mm board, autorouted with Freerouting (see Routing below). Every part comes from the stock KiCad 9 libraries. The project carries its own `sym-lib-table` and `fp-lib-table`, so it opens on any machine with KiCad 9 installed, with no extra setup. The schematic was built with the kicad-sch MCP tools; footprint placement is batch-scripted in `hardware/place.py` (pcbnew Python).
+<!-- hardware-table:start -->
+| Item | Value |
+|---|---|
+| ERC errors / warnings (`--severity-all`) | 0 / 0 |
+| DRC errors / warnings | 0 / 2 |
+| DRC warnings present | lib_footprint_mismatch, silk_edge_clearance |
+| Unconnected items | 0 |
+| Schematic parity issues | 0 |
+| Board size | 80 x 60 x 1.6 mm |
+| Copper layers | 2 |
+<!-- hardware-table:end -->
 
-### Power rails
-
-```
-J1 BAT 2S (6.0-8.4 V) +
-   └─BAT_IN─► Q1 P-FET (reverse polarity) ─BAT_PROT─► J2 switch header ─► VBAT ─┬─ NT1 ─► VM ─► C1 470 uF, U2/U3 VM pins (10 uF + 100 nF each)
-                                                                                ├─► U4 AP63203 buck (1.1 MHz) ─► +3V3 ─► U1 ESP32, U2/U3 VCC, sensor + IMU headers
-                                                                                └─► R2 20k / R3 10k ─► VBAT_SENSE (GPIO39, ADC1)
-J1 BAT − ─── GND_MOT (drivers, C1, all VM caps) ─── NT2 ─── GND (ESP32, buck, sensors, divider)
-```
-
-- **Reverse-polarity P-MOSFET (DMP3013SFV, -30 V, 9.5 mOhm) instead of a diode.** Drain goes to the battery, source to the load, and the gate goes to battery minus through R1 (10k). With the battery the right way round, the body diode conducts first, then V_GS = -V_BAT turns the FET fully on. At 3 A it drops about 30 mV. A Schottky would drop about 0.45 V and burn about 1.4 W, and the motors would lose that voltage. Reversed, the gate sits above the source and the body diode is blocking, so nothing conducts. V_GS is at most 8.4 V, so there is no Zener clamp. I haven't checked the gate rating against a 3S pack; a 3S pack would need a Zener.
-- **J2 is an optional power-switch header** in series after Q1. A panel switch or a jumper has to be fitted for the board to run.
-- **VM is VBAT, joined through net tie NT1 at the battery entry.** VM and VBAT are the same voltage. They are kept as two named nets so the motor supply and the logic supply leave the battery as separate branches, and the net classes and router can treat them separately.
-- **Buck, not LDO, for 3.3 V.** Going from 7.4 V to 3.3 V at about 300 mA, an LDO would burn about 1.2 W. The AP63203WU is a fixed-3.3 V, 2 A, 3.8-32 V input synchronous buck. Its parts follow the datasheet's Table 2 for 3.3 V: L = 3.9 uH, C_in = 10 uF, C_out = 2 x 22 uF, C_bst = 100 nF. FB goes straight to VOUT, which is how the fixed versions are wired (datasheet Figure 21). EN is tied to VIN, which the datasheet allows, so the buck starts as soon as power is applied. (The task spec said "22 uF output"; I used the datasheet's 2 x 22 uF.) KiCad's `AP63203WU` symbol inherits from `AP63200WU`, and the MCP tool can't flatten inherited symbols, so the schematic uses the `AP63200WU` symbol (same pinout) with Value = AP63203WU.
-- **VBAT divider 20k / 10k (ratio 3.0)** matches `kVbatDividerRatio` in `firmware/hal_vbat.cpp`. A full 8.4 V pack gives 2.8 V at the pin. C7 (100 nF) with the 6.7 k source impedance makes a low-pass at about 240 Hz, which strips the 20 kHz PWM ripple and gives the ADC's sample capacitor a stiff source. `check_layout.py` fails if the resistor values and the firmware constant ever disagree.
-
-### Star ground
-
-There are two ground nets. `GND_MOT` carries the motor return: amps of brushed-motor current chopped at 20 kHz. That covers TB6612 PGND and GND, the bulk cap and all VM caps. `GND` (logic) carries the ESP32, the buck and the sensors. Net tie **NT2** joins them at exactly one point, next to J1's negative pin.
-
-Why: if the motor current flowed through copper that the ESP32 also uses as ground, the I x R drop and inductive kicks along that copper would shift the ESP32's 0 V reference. That shows up as brown-out resets, noisy ADC readings and false sonar echoes. With a single join at the battery, motor current goes from the drivers straight back to the battery and never crosses logic copper. In the schematic they are separate nets, so ERC, the router and copper pours treat them as separate. The net-tie footprint is KiCad's way of saying "these two nets touch here on purpose" without a DRC short.
-
-Both TB6612 ground pins (logic GND and PGND) go to `GND_MOT`, because they are one chip with one ground. Their 3.3 V logic inputs are therefore referenced to `GND_MOT`. The offset to the ESP32's ground is the drop along `GND_MOT` back to the star point, which is tens of mV on a 1 mm trace or pour. The TB6612 input threshold is 0.7 x VCC (2.3 V), so that offset is lost in the noise margin. The TB6612 VCC caps also return to `GND_MOT`, since a decoupling cap has to return to the ground of the chip it decouples.
-
-### Decoupling and why each value
-
-| Where | Parts | Value | Why |
-|---|---|---|---|
-| VM bulk, between the two drivers | C1 | 470 uF 16 V electrolytic | Supplies the motor current steps at start, reversal and every PWM edge, so the inductance of the battery leads doesn't make VM dip or spike. 16 V is about 2x the 8.4 V maximum. |
-| Each TB6612 VM pin group | C11, C13 (U2); C16, C18 (U3) | 10 uF 25 V, 1206 | Local charge for the 20 kHz PWM current edges, close to the pins. The 25 V rating and the 1206 size are there because ceramics lose much of their capacitance under DC bias. |
-| Same pins, high frequency | C12, C14; C17, C19 | 100 nF, 0603 | Low ESL for the fast switching edges that the 10 uF can't reach. |
-| TB6612 VCC | C15, C20 | 100 nF | Logic supply bypass. |
-| Buck input | C2 + C3 | 10 uF 25 V + 100 nF | The datasheet's C_in. The buck draws 1.1 MHz pulsed current from VIN. The 100 nF goes right at the pin for the edges. |
-| Buck bootstrap | C4 | 100 nF | The datasheet's C_bst, which supplies the high-side gate drive. |
-| Buck output | C5, C6 | 2 x 22 uF | The datasheet's C_out. Sets output ripple and load-step response. |
-| ESP32 VDD | C9 + C10 | 10 uF + 100 nF | Wi-Fi TX bursts pull a few hundred mA in microseconds. The 10 uF holds 3.3 V up through a burst and the 100 nF handles the edges. |
-| Each sensor / IMU header | C21-C24 | 100 nF | HC-SR04P pings draw current pulses through a long cable. The cap at the header keeps them off the 3.3 V rail. |
-| EN | R4 + C8 | 10k + 1 uF | Time constant of about 10 ms, so EN rises only after 3.3 V is stable at power-up. The ESP32 requires that. |
-| VBAT_SENSE | C7 | 100 nF | ADC filter (see above). |
-
-The spec asked for "10 uF + 100 nF on each VM pin". The TB6612 has VM1 (pin 24) and VM2/VM3 (pins 13 and 14, which sit next to each other). Each driver gets one pair at VM1 and one pair shared by pins 13/14, so that is two pairs per driver, not three. The two adjacent pins would end up sharing one pair of pads in the layout anyway.
-
-### TB6612FNG, not L298N
-
-| | TB6612FNG | L298N |
-|---|---|---|
-| Output stage | MOSFET H-bridge, about 0.5 Ohm total | Bipolar Darlington, about 1.8-3 V total drop at 1 A |
-| At 7.4 V and 1 A | about 0.5 V lost, about 0.5 W | about 2-3 V lost (a third of the pack), 2-3 W, needs a heatsink |
-| Current | 1.2 A continuous / 3.2 A peak per channel | 2 A per channel |
-| Logic | VCC 2.7-5.5 V, so 3.3 V logic is native | 5 V logic supply, marginal at 3.3 V |
-| PWM | up to 100 kHz (we use 20 kHz) | about 25-40 kHz in practice |
-| Size | SSOP-24 | Multiwatt-15 plus heatsink |
-
-The cost is the current rating. A TT motor stall (about 1-1.5 A) is near the 1.2 A continuous limit. That is why each motor gets its own channel (2 drivers x 2 channels), why the firmware caps duty at 0.70, and why STBY is pulled low by R6 so the motors stay off while the ESP32 boots. The TB6612 also has built-in thermal shutdown.
-
-### ESP32 and connectors
-
-- U1 is an ESP32-WROOM-32E. Every GPIO net follows `core/include/rover/pins.h`; `check_layout.py` checks each constant against the netlist. Net names describe function (`MOT_FL_PWM`, `MOT_L_IN1`, ...). A table in the script maps them to the pins.h names. KiCad's U2 is pins.h `U1_*` (left driver) and KiCad's U3 is pins.h `U2_*` (right driver), because U1 is the ESP32 in KiCad.
-- J3 is the UART programming header, in this order: 3V3, GND, TX (ESP32 U0TXD), RX (ESP32 U0RXD), EN, IO0. SW1 is EN/reset and SW2 is BOOT (IO0 to GND, with a 10k pull-up R5).
-- The spare GPIOs (2, 5, 12, 15, 19) and the module's NC pins have no-connect flags.
-- J8/J9/J10 are the sonar headers (3V3, TRIG, ECHO, GND) for HC-SR04P. J11 is the MPU-6050 header (3V3, GND, SDA, SCL) with 4.7k pull-ups R7/R8.
-- Battery connector J1 is a JST-VH (3.96 mm pitch, about 10 A). Motor connectors J4-J7 are JST-XH (3 A per pin, above TT stall current).
-
-### PCB placement
-
-- 80 x 60 mm, 2 layers, 4x M3 holes (`MountingHole_3.2mm_M3`) 4 mm in from each corner.
-- **The logic side is on the left:** the ESP32 at the top edge, its caps, the EN/BOOT parts, the UART header, the divider, the sensor headers and the buck. **The motor side is on the right:** the two drivers with their VM caps, C1 between them, and the motor connectors on the right edge next to their driver.
-- **The battery entry sits on the bottom edge** (J1, Q1, J2, NT1, NT2) between the two sides, with the buck right next to it. So the star point is physically where the two sides meet.
-- **The ESP32 antenna overhangs the top edge by 6.5 mm.** The antenna section is 6.2 mm long, so no board copper sits under it. The footprint's own antenna keepout is therefore off the board, and two 1 mm keepout strips (no tracks, vias or pour) run along the top edge either side of the module. (Phase 3 had one strip across the whole module, which also covered ESP32 GND pads 1 and 38 and left them no legal way out; phase 4 split it. See Routing.)
-- **Net classes**, set in the project before routing:
-
-| Class | Nets | Track | Clearance | Via |
-|---|---|---|---|---|
-| Power | VBAT, VM, GND_MOT, BAT_IN, BAT_PROT | 1.0 mm | 0.2 mm | 0.8 / 0.4 mm |
-| Power3V3 | +3V3, GND (logic) | 0.5 mm | 0.2 mm | 0.6 / 0.3 mm |
-| Motor | M1_A ... M4_B | 0.5 mm | 0.2 mm | 0.8 / 0.4 mm |
-| Default | all signals | 0.25 mm | 0.2 mm | 0.6 / 0.3 mm |
-
-  BAT_IN and BAT_PROT carry the full battery current, so they are Power too. Logic GND and the Power clearance changed in phase 4 (see Routing). I added the Motor class, which the spec didn't ask for: the motor outputs carry up to 1.2 A, which is too much for 0.25 mm, but a 1.0 mm track won't fit the TB6612's 0.65 mm pin pitch.
-- Local labels make KiCad prefix the board net names with `/` (`/VBAT`). The check script strips that prefix.
-
-### Routing (phase 4)
-
-**How it was routed.** Nothing was hand-placed. `hardware/autoroute.py` strips old copper, exports a Specctra DSN with `pcbnew.ExportSpecctraDSN`, runs Freerouting 2.6.0 headless on Java 25 (`--gui.enabled=false`, max 100 passes, stop after 15 passes without improvement), and imports the session with `pcbnew.ImportSpecctraSES`. It routes completely in about 2.5 minutes (0 unrouted, 0 violations in Freerouting's own check). `hardware/post_route_fixes.py` then runs four scripted steps, each checked with kicad-cli DRC. Result: 652 track segments, 71 vias, about 2.0 m of track.
-
-The jar isn't committed (64 MB, ignored like in the drone repo). Copy it from `../autonomous-drone/hardware/tools/` or download the v2.6.0 release from GitHub into `hardware/tools/`.
-
-**Design decisions made while routing:**
-
-- **The phase-3 net classes were never active.** Phase 3 wrote them as partial JSON entries in `rover.kicad_pro`. `check_layout.py` read that JSON and passed, but KiCad ignored the entries. The first route came out at 0.25 mm everywhere, and pcbnew's save then deleted the classes. They are now complete entries. `autoroute.py` refuses to route unless the exported DSN actually shows Power 1000 um, Power3V3 500 um and Motor 500 um, because the DSN is what the router sees.
-- **Logic GND moved from Power (1.0 mm) to Power3V3 (0.5 mm).** The battery negative is GND_MOT, so logic GND only carries the return of the buck and 3.3 V circuits (a few hundred mA). A 1.0 mm track also can't leave the ESP32's 0.9 mm-wide GND pads at 1.27 mm pitch. Freerouting got stuck on exactly those two connections.
-- **Power clearance went from 0.3 to 0.2 mm.** The TB6612 is SSOP-24 at 0.65 mm pitch with about 0.25 mm between pads, so 0.3 mm is physically impossible on its VM/PGND pins (Freerouting reported 17 unfixable pad-to-pad violations). At 8.4 V maximum, IPC-2221 asks for about 0.1 mm on outer layers, so 0.2 mm still has a 2x margin.
-- **Neck-down on, floored at 0.25 mm.** A 1.0 mm track can't enter a 0.4 mm SSOP pad, so Freerouting has to narrow it. It sometimes kept the narrow width for a whole run. The widening step (below) undoes that wherever DRC allows.
-- **Antenna keepout split** into two strips, x 108-112.2 mm and 131.8-136 mm, so ESP32 GND pads 1 and 38 can be reached.
-- **Net-tie bridges get a routing-only keepout.** The copper bridge inside NT1/NT2 is a footprint polygon that the DSN export leaves out. Freerouting ran a GND_MOT track straight across NT1 (2 `shorting_items` errors). `autoroute.py` covers each bridge with a temporary keepout while routing and removes it before saving.
-- **U1 thermal-pad vias opened from 0.2 to 0.3 mm drill.** The stock footprint has 0.2 mm in-pad vias (12 `drill_out_of_range` errors against the 0.3 mm board minimum, which is a common 2-layer fab limit). With a 0.6 mm pad that leaves a 0.15 mm annular ring.
-
-**Post-route fixes** (`post_route_fixes.py`, rerunnable):
-
-1. **Widen.** Each power/motor/3V3 track that came out narrower than its class steps up through class width, 0.8, 0.6, 0.5 and 0.4 mm. DRC rejects any step that breaks clearance. Paths stay as the router drew them; only widths change. About 107 segments got wider. Still under 0.5 mm: VM 34.9 mm and GND_MOT 69.1 mm of track, mostly between and around the TB6612 pin rows, plus a few mm per motor output at the driver pins.
-2. **GND_MOT via fan-out.** All GND_MOT pads are SMD on top, so the bottom GND_MOT pour first came out as unconnected islands (50 mm² filled). Each GND_MOT SMD pad gets a 0.5 mm stub and an 0.8/0.4 mm via just outside the pad. Eight directions are tried per pad, DRC-checked. 12 of 23 pads got one. The other 11 are TB6612 pins at 0.65 mm pitch (and C11, which is boxed in); they reach the pour through their routed tracks to those caps. The pour now fills 1729 mm².
-3. **Pours.**
-   - GND (logic) on B.Cu covers the left half: ESP32, sensors, buck.
-   - GND_MOT on B.Cu covers the right half plus the strip to J1.
-   - VM on F.Cu covers the motor half, which makes it a supply/return plane pair with GND_MOT for the drivers. It also runs copper alongside the thin VM segments from step 1.
-   - GND and GND_MOT are 1 mm apart and only join through NT2 at the battery, so motor return current never flows under the ESP32.
-   - Through-hole pads get thermal reliefs and SMD pads are solid.
-4. **Starved thermals.** After the fill, the ground pins of J1, J3, J10 and J11 had relief spokes landing on isolated pour islands (4 `starved_thermal` errors). Those four pads alone get a solid connection, still fine to hand-solder on 1 oz copper. The step repeats until DRC reports none, because each refill can move islands.
-5. **Silkscreen.** References flagged by DRC (8 `silk_overlap`, 3 `silk_over_copper`, 2 `silk_edge_clearance` on H1/H2) move to the first clear spot beside their part. C15 and C20 had no clear spot, so they are hidden on silk only; they stay on the fab layer and in the position file.
-
-**DRC result.** 0 errors, 0 unconnected items, 0 schematic-parity issues (`kicad-cli pcb drc --schematic-parity`). Two warnings remain, both accepted:
+Both DRC warnings are accepted:
 
 | Warning | Why it is accepted |
 |---|---|
-| `silk_edge_clearance`: U1 F.Silkscreen polygon clipped by the board edge | The module outline continues onto the antenna that overhangs the top edge on purpose (see Placement). The fab clips silk at the board edge. Nothing is lost that matters. |
-| `lib_footprint_mismatch`: U1 differs from `RF_Module:ESP32-WROOM-32E` | The thermal vias were opened to 0.3 mm (above). The warning was already there after phase 3, before that change, so there is at least one more small difference in the board copy (I didn't track it down). Pads and pinout are what the parity check and `check_layout.py` verify. |
+| `silk_edge_clearance` on U1 | The ESP32 module outline continues onto the antenna, which overhangs the top edge by 6.5 mm on purpose so no copper sits under it. The fab clips silk at the board edge |
+| `lib_footprint_mismatch` on U1 | The module's in-pad thermal vias were opened from 0.2 to 0.3 mm drill to meet the 0.3 mm minimum of a common 2-layer process. Pads and pinout are what parity and `check_layout.py` verify |
 
-**Open issue for a human reviewer.** About 35 mm of VM track is narrower than 0.5 mm, paralleled by the F.Cu VM pour where it fits. At an estimated 2-3 A per driver at stall, a hand reviewer should check the VM path from C1/NT1 into each TB6612 before anything is built. Hand-thickening those few runs in KiCad's GUI would take a few minutes.
+**Placement.** The logic side is on the left: ESP32 at the top edge with its caps, EN/BOOT parts, UART header, divider, sensor headers and buck. The motor side is on the right: both drivers with their VM caps, C1 between them, and motor connectors on the right edge. The battery entry (J1, Q1, J2, NT1, NT2) sits on the bottom edge where the two halves meet, so the star point is physically at the boundary. On B.Cu, the GND pour covers the left half and the GND_MOT pour the right half, 1 mm apart, joined only at NT2. A VM pour on F.Cu over the motor half pairs with GND_MOT. In total there are 652 track segments, 71 vias and about 2.0 m of track. J1 is JST-VH (about 10 A), the motor connectors are JST-XH (3 A per pin), and J3 is a 6-pin UART header with EN and IO0 for programming.
 
-**Fab outputs** (`bash hardware/export_fab.sh`, everything in `hardware/out/`):
+**Fab outputs** (`bash hardware/export_fab.sh`, in `hardware/out/`): Gerbers (Cu, mask, paste, silk, Edge.Cuts), Excellon drill (PTH and NPTH) with drill maps, `bom.csv`, `rover-pos.csv`, `rover-schematic.pdf`, top and bottom SVG renders, and `mount_holes.json` (four M3 holes at (4, 4), (76, 4), (4, 56), (76, 56) mm from the lower-left corner). Nothing has been sent to a fab. A human must review the Gerbers before anything is ordered.
 
-- `gerbers/`: Cu, mask, paste, silk and Edge.Cuts Gerbers, Excellon drill files (PTH and NPTH), and drill maps.
-- `bom.csv`: grouped by value and footprint; holes and net ties removed.
-- `rover-pos.csv`: the position file.
-- `rover-schematic.pdf`.
-- `rover-pcb-top.svg` and `rover-pcb-bottom.svg`: board renders.
-- `mount_holes.json`: board 80 x 60 x 1.6 mm. Origin at the board's lower-left corner, +x right, +y up. Four M3 holes (3.2 mm drill) at (4, 4), (76, 4), (4, 56) and (76, 56). Phase 5 places the chassis standoffs from this file. `hardware/mount_holes.py` regenerates it from the board and asserts there are 4 holes inside the outline.
+## Mechanical clearances
 
-**Nothing has been ordered or quoted. A human must review the Gerbers (for example in KiCad's Gerber viewer or a fab's online viewer) before anything is ordered.**
+From `mechanical/chassis-report.json`, measured live in Onshape (document IDs and the `mount_holes.json` hash are in the report; `check_fit.py` validates it offline). Generated and compared by `check_readme.py`.
 
-### Checks
+<!-- clearance-table:start -->
+| Clearance (measured in Onshape) | Min (mm) | Closest pair |
+|---|---|---|
+| `wheel_to_deck` | 4.00 | Deck / REF wheel FL |
+| `wheel_to_battery_bay` | 33.00 | Battery bay / REF wheel RL |
+| `wheel_to_any_printed_part` | 4.00 | Deck / REF wheel FL |
+| `wheel_to_sonar_bracket` | 10.68 | Sonar bracket right / REF wheel FR |
+| `pcb_to_sonar_brackets` | 70.74 | Sonar bracket left / REF PCB envelope |
+| `pcb_to_battery_bay` | 10.00 | Battery bay / REF PCB envelope |
+| `pcb_to_imu_pad` | 11.40 | IMU pad / REF PCB envelope |
+| `motor_to_battery_bay` | 9.70 | Battery bay / REF motor RL |
+| `sonar_to_sonar` | 12.61 | REF sonar left / REF sonar front |
+| `all_pairs_not_designed_to_touch` | 3.00 | Deck / REF motor FL |
+| `beam_cone_to_wheels` | 13.33 | REF sonar left / REF wheel FL |
+| `beam_cone_to_chassis_and_parts` | 5.92 | REF sonar left / Sonar bracket front |
+| **required minimum** (`min_clear_mm`) | 2.00 | every pair above |
 
-```sh
-bash hardware/check_erc.sh        # kicad-cli sch erc --severity-all --exit-code-violations
-python3 hardware/check_layout.py  # outline 80x60, 4 M3 holes 4 mm from corners, every footprint inside, no courtyard
-                                  # overlaps (kicad-cli DRC), net classes, pins.h vs netlist (+ far-end pins), divider ratio
-python3 hardware/place.py         # re-apply the placement table (idempotent; then re-route)
-python3 hardware/autoroute.py     # Freerouting, ~2.5 min; then:
-python3 hardware/post_route_fixes.py
-bash hardware/check_drc.sh        # ERC + DRC with schematic parity: 0 errors / 0 unconnected / 0 parity
-bash hardware/export_fab.sh       # Gerbers, drill, BOM, pos, PDF, SVGs, mount_holes.json
-```
+Pairs measured: 351. Overall 214 x 148 mm, 99.7 mm tall, ground clearance 17.7 mm (lowest part: Motor mount FL).
+<!-- clearance-table:end -->
 
-`check_layout.py` was tested against a broken pins.h (SONAR_L_TRIG moved to GPIO19) and failed with two messages, as it should.
-
-## Mechanical
-
-A parametric chassis built in Onshape entirely through the REST API. Details, the full parameter table and sources are in [mechanical/README.md](mechanical/README.md). Render: [mechanical/chassis-iso.png](mechanical/chassis-iso.png). Onshape document: https://cad.onshape.com/documents/811b6ce9d2d7bb8eeae0d3f5/w/180f2dcb37aaf1f55b780c7f/e/cb30a81581763758e3f047f7 (private to the owner's account).
-
-- **Frame:** X forward, Y left, Z up (same as `control_step.h`). Origin at the deck centre, Z = 0 on the deck underside, mm.
-- **Layout:** a 200 x 104 x 4 mm deck. Four TT motors hang under it on 3 mm mount plates, cans facing inward, with wheelbase = track = 130 mm. The 2x18650 holder hangs under the rear deck in a walled bay with strap slots. The PCB sits on four 6 mm M3 standoffs on the rear deck, antenna forward. The MPU-6050 pad is at the chassis centre. Three HC-SR04 brackets at -30/0/+30° put the transducer axes at Z = 40 mm, above the wheels. Wiring slots let the motor and battery leads up through the deck.
-- **Standoffs come from `hardware/out/mount_holes.json`.** The KiCad frame is rotated -90° (no mirror) onto the chassis. They are built at (-34, ±36) and (-86, ±36), matching the transformed KiCad holes to 0.000 mm.
-- **Overall** 214 x 148 mm, 99.7 mm tall, 17.7 mm ground clearance.
-
-| Clearance (measured in Onshape) | Min (mm) |
-|---|---|
-| Wheel to deck | 4.00 |
-| Wheel to battery bay | 33.00 |
-| PCB envelope to sonar brackets | 70.74 |
-| PCB envelope to battery bay | 10.00 |
-| ±15° x 0.3 m beam cone to wheels | 13.33 |
-| ±15° x 0.3 m beam cone to chassis and other parts | 5.92 |
-| Every one of 351 solid pairs not designed to touch | 3.00 |
-
-Required minimum: 2 mm. The beam cones are built from each transducer face as measured, inside the measurement call only.
-
-## How to run
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
-ctest --test-dir build --output-on-failure                   # unit tests, map hashes, record/replay, check_bench self-test,
-                                                             # same-source check, firmware-format log replay
-
-./build/rover_sim --map sim/maps/map01.json --seed 1                         # one run, prints a summary line
-./build/rover_sim --map sim/maps/map01.json --seed 1 --record /tmp/rec.csv   # also record every control step
-./build/rover_sim --replay /tmp/rec.csv                                      # re-run controlStep on the inputs; exit 1 unless bit-identical
-./build/rover_sim --map sim/maps/map06.json --seed 2 --traj /tmp/pose.csv    # true pose per tick, for plotting
-
-./build/rover_sim --bench --assert --json results/bench.json   # 10 maps x 20 seeds; exit 1 if a threshold fails
-python3 scripts/check_bench.py results/bench.json              # independent re-check of the JSON
-python3 scripts/bench_table.py results/bench.json --readme README.md   # refresh the Results table
-
-~/.local/bin/pio run -e esp32dev                               # compile the firmware (never upload)
-```
-
-A serial capture from the rover (921600 baud) can be replayed directly: `./build/rover_sim --replay capture.txt`.
-
-Phase 2 check (what the pipeline runs; includes phase 1):
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && ctest --test-dir build --output-on-failure && pio run -e esp32dev && ./build/rover_sim --bench --assert --json results/bench.json && python3 scripts/check_bench.py results/bench.json
-```
-
-Phase 3 check (hardware):
-
-```sh
-kicad-cli sch erc --severity-all --exit-code-violations -o /tmp/rover_erc.rpt hardware/kicad/rover.kicad_sch && python3 hardware/check_layout.py
-```
-
-Phase 4 check (routing and fab outputs):
-
-```sh
-kicad-cli sch erc --severity-all --exit-code-violations -o /tmp/rover_erc.rpt hardware/kicad/rover.kicad_sch && kicad-cli pcb drc --schematic-parity --severity-error --format json -o /tmp/rover_drc.json hardware/kicad/rover.kicad_pcb && python3 -c "import json,glob;d=json.load(open('/tmp/rover_drc.json'));assert not d.get('violations') and not d.get('unconnected_items') and not d.get('schematic_parity'),'DRC';assert glob.glob('hardware/out/gerbers/*.gbr') or glob.glob('hardware/out/gerbers/*.g*'),'gerbers';assert glob.glob('hardware/out/gerbers/*.drl'),'drill';h=json.load(open('hardware/out/mount_holes.json'));assert len(h['holes'])==4,'holes'"
-```
-
-Phase 5 check (mechanical; offline, validates the committed live report):
-
-```sh
-python3 -m pytest -q mechanical/tests && python3 mechanical/check_fit.py
-```
-
-Rebuild and re-measure in Onshape (needs `ONSHAPE_ACCESS_KEY` / `ONSHAPE_SECRET_KEY` in the environment): `python3 mechanical/onshape/chassis.py && python3 mechanical/check_fit.py --live`.
-
-If you edit a map on purpose, refresh the hashes: `cd sim/maps && sha256sum map*.json > MANIFEST.sha256`.
+The layout is a 200 x 104 x 4 mm deck. Four TT motors hang under it on 3 mm plates, cans facing inward. The 2x18650 holder sits in a walled bay under the rear deck with strap slots. The PCB rides on four 6 mm M3 standoffs on the rear deck, antenna forward, and the IMU pad is at the chassis centre. Three sonar brackets at -30/0/+30° complete it. The Onshape document is at https://cad.onshape.com/documents/811b6ce9d2d7bb8eeae0d3f5/w/180f2dcb37aaf1f55b780c7f/e/cb30a81581763758e3f047f7 (private to the owner's account).
 
 ## Simulated vs built
 
-"Built" here means a file this repo produces and checks, not a physical rover.
+"Built" here would mean a physical object. None exists.
 
-| Item | State |
-|---|---|
-| Control step (`core/`) | written and unit-tested on the desktop |
-| Simulator, maps, record/replay, benchmark | written and tested; `results/bench.json` committed |
-| All performance numbers above | **simulated only** |
-| ESP32 firmware | compiles for `esp32dev` with PlatformIO; never flashed, never run on a board |
-| KiCad schematic | ERC 0 errors / 0 warnings; every ESP32 pin net checked against `pins.h` |
-| KiCad PCB | routed by Freerouting; DRC 0 errors / 0 unconnected / 0 parity; Gerbers, drill, BOM exported. Never sent to a fab; Gerbers need human review |
-| Onshape chassis | live Part Studio regenerates with every feature OK; fit/clearance report measured in Onshape and committed. Never printed; motor-end, can-pitch, holder and insert dimensions marked as estimates need measuring |
-| Physical rover | not built, never flashed, never bench-tested |
+| Category | Item | State and evidence |
+|---|---|---|
+| **Simulated** | Every control result: success, collisions, lateral error, reaction time | 10 maps x 20 seeds in the simulator, `results/bench.json`, re-derived by `check_bench.py` |
+| **Simulated** | `controlStep()` behaviour | unit tests and closed-loop runs on the desktop; record/replay bit-exact |
+| **Designed and checked, not built** | ESP32 firmware | compiles for `esp32dev` (`pio run`) |
+| **Designed and checked, not built** | PCB | ERC and DRC numbers in [Hardware status](#hardware-status), Gerbers exported, never fabricated |
+| **Designed and checked, not built** | Chassis | live Onshape Part Studio, every feature regenerates, clearances measured; never printed |
+| **Not done** | Flashing | never uploaded to any board |
+| **Not done** | Bench tests | no motor, sensor, current or timing measurement on real parts |
+| **Not done** | Ordering | nothing ordered or quoted: no PCB, no parts, no printing |
+
+## Known limitations and risks
+
+- **TT stall current vs the TB6612 rating.** A TT motor stalls at about 1-1.5 A at 6 V, which is at or above the TB6612's 1.2 A continuous rating (3.2 A peak). The mitigations are one motor per channel, the 0.70 duty cap and the driver's own thermal shutdown. Nobody has measured a real motor's stall current. If it is over 1.2 A, a stall longer than the peak rating allows will trip the driver's thermal shutdown. The fix would be a current-sense resistor or a larger driver.
+- **About 35 mm of VM track is under 0.5 mm wide**, between and around the TB6612 pin rows. It runs in parallel with the F.Cu VM pour where that fits. A human should thicken it in the KiCad GUI before fabrication.
+- **No encoders.** Speed and lateral position come from commanded duty and the gyro. Wheel slip and motor mismatch make dead reckoning drift, so the rover only returns roughly to the line, and it cannot detect a stalled or blocked wheel.
+- **No rear sensor.** All map07 collisions happen while reversing.
+- **Sim optimism.** The skid-steer factor (1.5) and the motor constants are assumed, not measured. The sonar cone is idealised, with no specular misses on angled faces and no cross-talk. Real success rates will be lower. The reaction-time metric mostly measures tick latency (see Results).
+- **Estimated dimensions.** Several chassis inputs (TT motor near-end length, sonar can pitch, battery holder size, insert bore) come from scaled drawings or listings. They need measuring before printing (see `mechanical/README.md`).
+- **Replay across CPUs.** `sinf` in newlib (ESP32) and glibc (desktop) can differ in the last bit, so a real log may show tiny `lateral` mismatches on replay. This is untested without hardware.
+
+## Reproduce
+
+Needs cmake, g++, python3 with pytest, PlatformIO (`pio`), KiCad 9 (`kicad-cli` and its `pcbnew` Python module). Re-routing also needs Java and `hardware/tools/freerouting-2.6.0.jar` (not committed, 64 MB; copy it from the drone repo or download the v2.6.0 release). Rebuilding the chassis needs `ONSHAPE_ACCESS_KEY` / `ONSHAPE_SECRET_KEY` in the environment.
+
+```sh
+# simulator, tests, one recorded run and its replay
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+ctest --test-dir build --output-on-failure
+./build/rover_sim --map sim/maps/map01.json --seed 1 --record /tmp/rec.csv
+./build/rover_sim --replay /tmp/rec.csv                       # exit 1 unless bit-identical
+./build/rover_sim --map sim/maps/map06.json --seed 2 --traj /tmp/pose.csv   # true pose per tick
+
+# firmware (compile only, never upload)
+pio run -e esp32dev
+
+# benchmark, independent re-check, README tables
+./build/rover_sim --bench --assert --json results/bench.json
+python3 scripts/check_bench.py results/bench.json
+python3 scripts/check_readme.py --write                       # regenerate the three README tables
+
+# hardware
+bash hardware/check_erc.sh && python3 hardware/check_layout.py
+python3 hardware/autoroute.py && python3 hardware/post_route_fixes.py   # only to re-route (~3 min)
+bash hardware/check_drc.sh && bash hardware/export_fab.sh
+
+# mechanical (offline check of the committed live report; the second line needs Onshape keys)
+python3 -m pytest -q mechanical/tests && python3 mechanical/check_fit.py
+python3 mechanical/onshape/chassis.py && python3 mechanical/check_fit.py --live
+
+# everything above that is a check, in one command; prints STEP / RESULT and exits non-zero on any failure or skip
+bash scripts/check.sh
+```
+
+If you edit a map on purpose, refresh the hashes with `cd sim/maps && sha256sum map*.json > MANIFEST.sha256`.

@@ -183,10 +183,6 @@ def live():
     print(f"wrote {os.path.relpath(REPORT)}: {len(g['bodies'])} solids, {len(pairs)} pairs, {len(cones)} beam cones")
 
 
-def expected_var(v, unit):
-    return f"{v} {unit}"
-
-
 def validate(rep):
     """Return a list of failures (empty = pass). Pure function of the report and the repo files."""
     fails = []

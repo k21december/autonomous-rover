@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
 """Markdown results table from results/bench.json.
-usage: bench_table.py results/bench.json [--readme README.md]
-With --readme, replaces the text between the bench-table markers in place."""
+usage: bench_table.py results/bench.json     (prints it; scripts/check_readme.py --write puts it in README.md)"""
 import json
-import re
 import sys
 from pathlib import Path
-
-START, END = "<!-- bench-table:start -->", "<!-- bench-table:end -->"
 
 
 def ms(v):
@@ -32,20 +28,22 @@ def table(b):
         lines.append(row(m["name"], desc.split(":")[0].split("(")[0].strip(), m))
     o = b["overall"]
     lines.append(row("**all**", f"**{100 * o['success_rate']:.1f} % success**", o))
+    t, m0 = b["thresholds"], b["maps"][0]
+    ok = lambda c: "pass" if c else "**FAIL**"
+    lines += ["", "| Threshold (chosen before tuning) | Target | Measured | |", "|---|---|---|---|",
+              f"| Overall success | >= {100 * t['min_success']:.0f} % | {100 * o['success_rate']:.1f} % "
+              f"({o['successes']}/{o['runs']}) | {ok(o['success_rate'] >= t['min_success'])} |",
+              f"| map00 success | {100 * t['min_success_map00']:.0f} % | {100 * m0['success_rate']:.0f} % "
+              f"({m0['successes']}/{m0['runs']}) | {ok(m0['success_rate'] >= t['min_success_map00'])} |",
+              f"| map00 RMS lateral error | <= {t['max_rms_lat_map00_m']:.2f} m | {m0['rms_lat_m']:.3f} m | "
+              f"{ok(m0['rms_lat_m'] <= t['max_rms_lat_map00_m'])} |",
+              f"| Median reaction time | <= {1e3 * t['max_reaction_median_s']:.0f} ms | {ms(o['reaction_median_s'])} ms | "
+              f"{ok(o['reaction_median_s'] <= t['max_reaction_median_s'])} |"]
     return "\n".join(lines)
 
 
 def main():
-    b = json.loads(Path(sys.argv[1]).read_text())
-    t = table(b)
-    if len(sys.argv) == 4 and sys.argv[2] == "--readme":
-        p = Path(sys.argv[3])
-        s = p.read_text()
-        if START not in s or END not in s:
-            sys.exit(f"{p}: markers {START} / {END} not found")
-        p.write_text(re.sub(re.escape(START) + ".*?" + re.escape(END), lambda _: f"{START}\n{t}\n{END}", s, flags=re.S))
-    else:
-        print(t)
+    print(table(json.loads(Path(sys.argv[1]).read_text())))
 
 
 if __name__ == "__main__":
