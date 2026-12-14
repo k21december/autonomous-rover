@@ -2,9 +2,9 @@
  "name": "map07",
  "description": "Clutter: six small boxes",
  "arena": [
-  -0.2,
+  -0.12,
   -0.8,
-  3.8,
+  3.88,
   0.8
  ],
  "start": [

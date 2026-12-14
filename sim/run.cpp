@@ -95,7 +95,7 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
             m.physicsStep(t, obstacle, pose.y);
 
             if (collides(map, pose)) { m.collision = true; break; }
-            if (pose.x >= map.goal_x) { m.goal = true; break; }
+            if (pose.x + 0.5 * kBodyLength * std::cos(pose.th) >= map.goal_x) { m.goal = true; break; } // front bumper
             if (t >= map.timeout - 1e-9) { m.timeout = true; break; }
         }
         // round so the time-out tick lands on a clean value

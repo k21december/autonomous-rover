@@ -12,9 +12,9 @@ struct Box { double x0, y0, x1, y1; }; // axis-aligned, x0 < x1, y0 < y1
 
 struct Map {
     std::string name;
-    Box arena{-0.2, -0.8, 3.8, 0.8}; // inner wall faces, 4.0 x 1.6 m
+    Box arena{-0.12, -0.8, 3.88, 0.8}; // inner wall faces, 4.0 x 1.6 m
     std::vector<Box> boxes;
-    double goal_x = 3.5;              // m, goal line
+    double goal_x = 3.5;              // m, goal line, crossed by the front bumper centre
     double timeout = 30.0;            // s
 };
 

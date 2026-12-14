@@ -2,9 +2,9 @@
  "name": "map08",
  "description": "Long wall from the right side, 0.55 m gap at the left wall",
  "arena": [
-  -0.2,
+  -0.12,
   -0.8,
-  3.8,
+  3.88,
   0.8
  ],
  "start": [

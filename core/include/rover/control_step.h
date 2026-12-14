@@ -65,12 +65,14 @@ struct RoverParams {
     float d_side = 0.30f;      // m, side range below which CRUISE pushes away from that side
     float k_side = 2.0f;       // rad/m, heading push per metre of side intrusion
     // Avoidance state machine
-    float d_avoid_enter = 0.40f; // m, front range that starts AVOID
-    float d_avoid_exit = 0.65f;  // m, obstacle-side sonar range needed to end AVOID / BACKUP
+    float d_avoid_enter = 0.35f; // m, front range that starts AVOID
+    float d_avoid_exit = 0.65f;  // m, obstacle-side sonar range needed to end AVOID
     float d_side_enter = 0.18f;  // m, side range that starts AVOID away from that side
-    float avoid_heading = 0.60f; // rad, heading (from the line direction) AVOID turns to, signed by side
+    float d_front_clear = 0.60f; // m, AVOID turns in place until the front reads at least this
+    float scan_lead = 0.60f;     // rad, heading lead while turning in place (sets the pivot rate)
+    float avoid_margin = 0.15f;  // rad, extra turn added once the front reads clear (body width)
+    float avoid_heading_max = 1.10f; // rad, never aim further than this from the line direction
     float fwd_avoid = 0.30f;     // -, forward command while avoiding
-    float avoid_heading_backup = 1.00f; // rad, sharper escape heading after a BACKUP
     float pivot_err = 0.50f;     // rad, heading error above which AVOID turns in place
     float d_clear = 0.20f;       // m, distance to keep going after the obstacle side reads clear
                                  //    (covers the 45-90 deg blind sector beside the body)
@@ -80,7 +82,8 @@ struct RoverParams {
     float cruise_min_time = 0.20f;// s, minimum dwell in CRUISE before a side sonar may start AVOID
     float d_backup = 0.15f;      // m, front range that forces BACKUP immediately
     float fwd_backup = -0.35f;   // -, reverse command in BACKUP
-    float backup_time = 0.6f;    // s, minimum BACKUP duration (straight reverse)
+    float backup_time = 0.6f;    // s, minimum BACKUP duration
+    float d_backup_clear = 1.0f; // m, BACKUP reverses until the front reads this (room to steer round)
     float backup_max_time = 2.0f;// s, BACKUP ends after this even if the front is still close
     // Evaluation only (not used by controlStep): reaction-time trigger distance
     float d_trigger = 0.40f;     // m, see README "Metrics definitions"
@@ -100,7 +103,9 @@ struct RoverState {
     bool range_seen[SONAR_COUNT];  // a reading has arrived for this sensor
     Mode mode;
     float mode_time;               // s, time in the current mode
-    float avoid_target;            // rad, heading to reach in AVOID
+    bool avoid_locked;             // AVOID found a clear heading and is driving on it
+    float approach_heading;        // rad, heading when the last AVOID started
+    float avoid_target;            // rad, heading held in AVOID once locked
     float avoid_dist;              // m, distance driven in AVOID since the obstacle side read clear
     float commit_left;             // m, remaining parallel drive after an AVOID
     int32_t last_avoid_dir;        // +1 left, -1 right, 0 none yet (tie-break and BACKUP turn)

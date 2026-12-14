@@ -2,9 +2,9 @@
  "name": "map04",
  "description": "Slalom: three boxes alternating sides",
  "arena": [
-  -0.2,
+  -0.12,
   -0.8,
-  3.8,
+  3.88,
   0.8
  ],
  "start": [

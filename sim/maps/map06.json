@@ -1,10 +1,10 @@
 {
  "name": "map06",
- "description": "Dead-end pocket on the line (0.60 m wide, 0.60 m deep): needs BACKUP",
+ "description": "Dead-end pocket on the line (0.40 m wide inside, 0.50 m deep): too narrow to turn in, needs BACKUP",
  "arena": [
-  -0.2,
+  -0.12,
   -0.8,
-  3.8,
+  3.88,
   0.8
  ],
  "start": [
@@ -16,22 +16,22 @@
  "timeout_s": 30.0,
  "boxes": [
   [
-   1.4,
-   0.3,
-   2.0,
-   0.4
+   1.5,
+   0.2,
+   2.06,
+   0.26
   ],
   [
-   1.4,
-   -0.4,
-   2.0,
-   -0.3
+   1.5,
+   -0.26,
+   2.06,
+   -0.2
   ],
   [
-   1.9,
-   -0.3,
    2.0,
-   0.3
+   -0.2,
+   2.06,
+   0.2
   ]
  ]
 }
