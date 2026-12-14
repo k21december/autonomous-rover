@@ -6,7 +6,7 @@ A 4-wheel skid-steer ESP32 rover that drives along a straight reference line (y 
 
 The controller is one portable C++17 function, `controlStep()` in `core/`. The desktop simulator in `sim/` calls that exact file in closed loop with noisy motor, chassis and sensor models. The ESP32 firmware in `firmware/` compiles the same file with PlatformIO. Firmware is only ever compiled, never flashed.
 
-Status: phases 1-3 are done: control core, simulator, record/replay, unit tests, ESP32 firmware (compiles for `esp32dev`), the 10-map x 20-seed benchmark, and the KiCad schematic (ERC clean) with a placed, unrouted PCB. Routing/Gerbers and the Onshape chassis are later phases (see `PLAN.md`).
+Status: phases 1-3 are done: control core, simulator, record/replay, unit tests, ESP32 firmware (compiles for `esp32dev`), the 10-map x 20-seed benchmark, and the KiCad schematic (ERC clean) and the PCB, which is routed with Freerouting to 0 DRC errors and 0 unconnected, with Gerbers exported (phase 4). The Onshape chassis is the next phase (see `PLAN.md`).
 
 ## Architecture
 
@@ -74,6 +74,7 @@ Hysteresis: the enter threshold (front 0.35 m) and the exit test (obstacle side 
 - **Plain CHECK macro instead of a test framework.** One file, no dependency, nothing to vendor or explain.
 - **Hex-float CSV (`%a`) for records.** Decimal printing loses bits; `%a` round-trips exactly. The header carries an FNV-1a hash of `RoverParams`, so a replay with different tunables is refused instead of being reported as a mismatch.
 - **Tiny hand-written JSON reader for maps.** The map schema is a few numbers and a list of boxes. A JSON library would be a bigger dependency than the parser. Map files are checked against `sim/maps/MANIFEST.sha256` so they cannot be quietly made easier.
+- **Freerouting, then scripted fixes; no hand-placed copper.** The drone board burned about $17 on LLM hand-routing and never finished. Here the router draws every path, and the post-route script only changes widths, adds DRC-checked fan-out vias and pours, and moves silk. Every step reruns and is checked with kicad-cli DRC (details under Hardware, Routing).
 
 ## Firmware
 
@@ -214,7 +215,7 @@ The phase-1 README showed 164/200 for an earlier controller version; this table 
 
 ## Hardware
 
-KiCad 9 project in `hardware/kicad/rover.kicad_pro`. One schematic sheet, a 2-layer 80 x 60 mm board that is placed but not routed yet (routing is phase 4). Every part comes from the stock KiCad 9 libraries. The project carries its own `sym-lib-table` and `fp-lib-table`, so it opens on any machine with KiCad 9 installed, with no extra setup. The schematic was built with the kicad-sch MCP tools; footprint placement is batch-scripted in `hardware/place.py` (pcbnew Python).
+KiCad 9 project in `hardware/kicad/rover.kicad_pro`. One schematic sheet, a 2-layer 80 x 60 mm board, autorouted with Freerouting (see Routing below). Every part comes from the stock KiCad 9 libraries. The project carries its own `sym-lib-table` and `fp-lib-table`, so it opens on any machine with KiCad 9 installed, with no extra setup. The schematic was built with the kicad-sch MCP tools; footprint placement is batch-scripted in `hardware/place.py` (pcbnew Python).
 
 ### Power rails
 
@@ -279,23 +280,72 @@ The cost is the current rating. A TT motor stall (about 1-1.5 A) is near the 1.2
 - J8/J9/J10 are the sonar headers (3V3, TRIG, ECHO, GND) for HC-SR04P. J11 is the MPU-6050 header (3V3, GND, SDA, SCL) with 4.7k pull-ups R7/R8.
 - Battery connector J1 is a JST-VH (3.96 mm pitch, about 10 A). Motor connectors J4-J7 are JST-XH (3 A per pin, above TT stall current).
 
-### PCB (placed, not routed)
+### PCB placement
 
 - 80 x 60 mm, 2 layers, 4x M3 holes (`MountingHole_3.2mm_M3`) 4 mm in from each corner.
 - **The logic side is on the left:** the ESP32 at the top edge, its caps, the EN/BOOT parts, the UART header, the divider, the sensor headers and the buck. **The motor side is on the right:** the two drivers with their VM caps, C1 between them, and the motor connectors on the right edge next to their driver.
 - **The battery entry sits on the bottom edge** (J1, Q1, J2, NT1, NT2) between the two sides, with the buck right next to it. So the star point is physically where the two sides meet.
-- **The ESP32 antenna overhangs the top edge by 6.5 mm.** The antenna section is 6.2 mm long, so no board copper sits under it. The footprint's own antenna keepout is therefore off the board, and a 1 mm keepout strip (no tracks, vias or pour) runs along the top edge beside the module.
+- **The ESP32 antenna overhangs the top edge by 6.5 mm.** The antenna section is 6.2 mm long, so no board copper sits under it. The footprint's own antenna keepout is therefore off the board, and two 1 mm keepout strips (no tracks, vias or pour) run along the top edge either side of the module. (Phase 3 had one strip across the whole module, which also covered ESP32 GND pads 1 and 38 and left them no legal way out; phase 4 split it. See Routing.)
 - **Net classes**, set in the project before routing:
 
 | Class | Nets | Track | Clearance | Via |
 |---|---|---|---|---|
-| Power | VBAT, VM, GND_MOT, GND, BAT_IN, BAT_PROT | 1.0 mm | 0.3 mm | 0.8 / 0.4 mm |
-| Power3V3 | +3V3 | 0.5 mm | 0.2 mm | 0.6 / 0.3 mm |
+| Power | VBAT, VM, GND_MOT, BAT_IN, BAT_PROT | 1.0 mm | 0.2 mm | 0.8 / 0.4 mm |
+| Power3V3 | +3V3, GND (logic) | 0.5 mm | 0.2 mm | 0.6 / 0.3 mm |
 | Motor | M1_A ... M4_B | 0.5 mm | 0.2 mm | 0.8 / 0.4 mm |
 | Default | all signals | 0.25 mm | 0.2 mm | 0.6 / 0.3 mm |
 
-  BAT_IN and BAT_PROT carry the full battery current, so they are Power too. I added the Motor class, which the spec didn't ask for: the motor outputs carry up to 1.2 A, which is too much for 0.25 mm, but a 1.0 mm track won't fit the TB6612's 0.65 mm pin pitch.
+  BAT_IN and BAT_PROT carry the full battery current, so they are Power too. Logic GND and the Power clearance changed in phase 4 (see Routing). I added the Motor class, which the spec didn't ask for: the motor outputs carry up to 1.2 A, which is too much for 0.25 mm, but a 1.0 mm track won't fit the TB6612's 0.65 mm pin pitch.
 - Local labels make KiCad prefix the board net names with `/` (`/VBAT`). The check script strips that prefix.
+
+### Routing (phase 4)
+
+**How it was routed.** Nothing was hand-placed. `hardware/autoroute.py` strips old copper, exports a Specctra DSN with `pcbnew.ExportSpecctraDSN`, runs Freerouting 2.6.0 headless on Java 25 (`--gui.enabled=false`, max 100 passes, stop after 15 passes without improvement), and imports the session with `pcbnew.ImportSpecctraSES`. It routes completely in about 2.5 minutes (0 unrouted, 0 violations in Freerouting's own check). `hardware/post_route_fixes.py` then runs four scripted steps, each checked with kicad-cli DRC. Result: 652 track segments, 71 vias, about 2.0 m of track.
+
+The jar isn't committed (64 MB, ignored like in the drone repo). Copy it from `../autonomous-drone/hardware/tools/` or download the v2.6.0 release from GitHub into `hardware/tools/`.
+
+**Design decisions made while routing:**
+
+- **The phase-3 net classes were never active.** Phase 3 wrote them as partial JSON entries in `rover.kicad_pro`. `check_layout.py` read that JSON and passed, but KiCad ignored the entries. The first route came out at 0.25 mm everywhere, and pcbnew's save then deleted the classes. They are now complete entries. `autoroute.py` refuses to route unless the exported DSN actually shows Power 1000 um, Power3V3 500 um and Motor 500 um, because the DSN is what the router sees.
+- **Logic GND moved from Power (1.0 mm) to Power3V3 (0.5 mm).** The battery negative is GND_MOT, so logic GND only carries the return of the buck and 3.3 V circuits (a few hundred mA). A 1.0 mm track also can't leave the ESP32's 0.9 mm-wide GND pads at 1.27 mm pitch. Freerouting got stuck on exactly those two connections.
+- **Power clearance went from 0.3 to 0.2 mm.** The TB6612 is SSOP-24 at 0.65 mm pitch with about 0.25 mm between pads, so 0.3 mm is physically impossible on its VM/PGND pins (Freerouting reported 17 unfixable pad-to-pad violations). At 8.4 V maximum, IPC-2221 asks for about 0.1 mm on outer layers, so 0.2 mm still has a 2x margin.
+- **Neck-down on, floored at 0.25 mm.** A 1.0 mm track can't enter a 0.4 mm SSOP pad, so Freerouting has to narrow it. It sometimes kept the narrow width for a whole run. The widening step (below) undoes that wherever DRC allows.
+- **Antenna keepout split** into two strips, x 108-112.2 mm and 131.8-136 mm, so ESP32 GND pads 1 and 38 can be reached.
+- **Net-tie bridges get a routing-only keepout.** The copper bridge inside NT1/NT2 is a footprint polygon that the DSN export leaves out. Freerouting ran a GND_MOT track straight across NT1 (2 `shorting_items` errors). `autoroute.py` covers each bridge with a temporary keepout while routing and removes it before saving.
+- **U1 thermal-pad vias opened from 0.2 to 0.3 mm drill.** The stock footprint has 0.2 mm in-pad vias (12 `drill_out_of_range` errors against the 0.3 mm board minimum, which is a common 2-layer fab limit). With a 0.6 mm pad that leaves a 0.15 mm annular ring.
+
+**Post-route fixes** (`post_route_fixes.py`, rerunnable):
+
+1. **Widen.** Each power/motor/3V3 track that came out narrower than its class steps up through class width, 0.8, 0.6, 0.5 and 0.4 mm. DRC rejects any step that breaks clearance. Paths stay as the router drew them; only widths change. About 107 segments got wider. Still under 0.5 mm: VM 34.9 mm and GND_MOT 69.1 mm of track, mostly between and around the TB6612 pin rows, plus a few mm per motor output at the driver pins.
+2. **GND_MOT via fan-out.** All GND_MOT pads are SMD on top, so the bottom GND_MOT pour first came out as unconnected islands (50 mm² filled). Each GND_MOT SMD pad gets a 0.5 mm stub and an 0.8/0.4 mm via just outside the pad. Eight directions are tried per pad, DRC-checked. 12 of 23 pads got one. The other 11 are TB6612 pins at 0.65 mm pitch (and C11, which is boxed in); they reach the pour through their routed tracks to those caps. The pour now fills 1729 mm².
+3. **Pours.**
+   - GND (logic) on B.Cu covers the left half: ESP32, sensors, buck.
+   - GND_MOT on B.Cu covers the right half plus the strip to J1.
+   - VM on F.Cu covers the motor half, which makes it a supply/return plane pair with GND_MOT for the drivers. It also runs copper alongside the thin VM segments from step 1.
+   - GND and GND_MOT are 1 mm apart and only join through NT2 at the battery, so motor return current never flows under the ESP32.
+   - Through-hole pads get thermal reliefs and SMD pads are solid.
+4. **Starved thermals.** After the fill, the ground pins of J1, J3, J10 and J11 had relief spokes landing on isolated pour islands (4 `starved_thermal` errors). Those four pads alone get a solid connection, still fine to hand-solder on 1 oz copper. The step repeats until DRC reports none, because each refill can move islands.
+5. **Silkscreen.** References flagged by DRC (8 `silk_overlap`, 3 `silk_over_copper`, 2 `silk_edge_clearance` on H1/H2) move to the first clear spot beside their part. C15 and C20 had no clear spot, so they are hidden on silk only; they stay on the fab layer and in the position file.
+
+**DRC result.** 0 errors, 0 unconnected items, 0 schematic-parity issues (`kicad-cli pcb drc --schematic-parity`). Two warnings remain, both accepted:
+
+| Warning | Why it is accepted |
+|---|---|
+| `silk_edge_clearance`: U1 F.Silkscreen polygon clipped by the board edge | The module outline continues onto the antenna that overhangs the top edge on purpose (see Placement). The fab clips silk at the board edge. Nothing is lost that matters. |
+| `lib_footprint_mismatch`: U1 differs from `RF_Module:ESP32-WROOM-32E` | The thermal vias were opened to 0.3 mm (above). The warning was already there after phase 3, before that change, so there is at least one more small difference in the board copy (I didn't track it down). Pads and pinout are what the parity check and `check_layout.py` verify. |
+
+**Open issue for a human reviewer.** About 35 mm of VM track is narrower than 0.5 mm, paralleled by the F.Cu VM pour where it fits. At an estimated 2-3 A per driver at stall, a hand reviewer should check the VM path from C1/NT1 into each TB6612 before anything is built. Hand-thickening those few runs in KiCad's GUI would take a few minutes.
+
+**Fab outputs** (`bash hardware/export_fab.sh`, everything in `hardware/out/`):
+
+- `gerbers/`: Cu, mask, paste, silk and Edge.Cuts Gerbers, Excellon drill files (PTH and NPTH), and drill maps.
+- `bom.csv`: grouped by value and footprint; holes and net ties removed.
+- `rover-pos.csv`: the position file.
+- `rover-schematic.pdf`.
+- `rover-pcb-top.svg` and `rover-pcb-bottom.svg`: board renders.
+- `mount_holes.json`: board 80 x 60 x 1.6 mm. Origin at the board's lower-left corner, +x right, +y up. Four M3 holes (3.2 mm drill) at (4, 4), (76, 4), (4, 56) and (76, 56). Phase 5 places the chassis standoffs from this file. `hardware/mount_holes.py` regenerates it from the board and asserts there are 4 holes inside the outline.
+
+**Nothing has been ordered or quoted. A human must review the Gerbers (for example in KiCad's Gerber viewer or a fab's online viewer) before anything is ordered.**
 
 ### Checks
 
@@ -303,7 +353,11 @@ The cost is the current rating. A TT motor stall (about 1-1.5 A) is near the 1.2
 bash hardware/check_erc.sh        # kicad-cli sch erc --severity-all --exit-code-violations
 python3 hardware/check_layout.py  # outline 80x60, 4 M3 holes 4 mm from corners, every footprint inside, no courtyard
                                   # overlaps (kicad-cli DRC), net classes, pins.h vs netlist (+ far-end pins), divider ratio
-python3 hardware/place.py         # re-apply the placement table (idempotent)
+python3 hardware/place.py         # re-apply the placement table (idempotent; then re-route)
+python3 hardware/autoroute.py     # Freerouting, ~2.5 min; then:
+python3 hardware/post_route_fixes.py
+bash hardware/check_drc.sh        # ERC + DRC with schematic parity: 0 errors / 0 unconnected / 0 parity
+bash hardware/export_fab.sh       # Gerbers, drill, BOM, pos, PDF, SVGs, mount_holes.json
 ```
 
 `check_layout.py` was tested against a broken pins.h (SONAR_L_TRIG moved to GPIO19) and failed with two messages, as it should.
@@ -341,6 +395,12 @@ Phase 3 check (hardware):
 kicad-cli sch erc --severity-all --exit-code-violations -o /tmp/rover_erc.rpt hardware/kicad/rover.kicad_sch && python3 hardware/check_layout.py
 ```
 
+Phase 4 check (routing and fab outputs):
+
+```sh
+kicad-cli sch erc --severity-all --exit-code-violations -o /tmp/rover_erc.rpt hardware/kicad/rover.kicad_sch && kicad-cli pcb drc --schematic-parity --severity-error --format json -o /tmp/rover_drc.json hardware/kicad/rover.kicad_pcb && python3 -c "import json,glob;d=json.load(open('/tmp/rover_drc.json'));assert not d.get('violations') and not d.get('unconnected_items') and not d.get('schematic_parity'),'DRC';assert glob.glob('hardware/out/gerbers/*.gbr') or glob.glob('hardware/out/gerbers/*.g*'),'gerbers';assert glob.glob('hardware/out/gerbers/*.drl'),'drill';h=json.load(open('hardware/out/mount_holes.json'));assert len(h['holes'])==4,'holes'"
+```
+
 If you edit a map on purpose, refresh the hashes: `cd sim/maps && sha256sum map*.json > MANIFEST.sha256`.
 
 ## Simulated vs built
@@ -354,6 +414,6 @@ If you edit a map on purpose, refresh the hashes: `cd sim/maps && sha256sum map*
 | All performance numbers above | **simulated only** |
 | ESP32 firmware | compiles for `esp32dev` with PlatformIO; never flashed, never run on a board |
 | KiCad schematic | ERC 0 errors / 0 warnings; every ESP32 pin net checked against `pins.h` |
-| KiCad PCB | outline, holes, placement and net classes done and checked; not routed, no Gerbers yet (phase 4) |
+| KiCad PCB | routed by Freerouting; DRC 0 errors / 0 unconnected / 0 parity; Gerbers, drill, BOM exported. Never sent to a fab; Gerbers need human review |
 | Onshape chassis | not started (phase 5) |
 | Physical rover | not built, never flashed, never bench-tested |
