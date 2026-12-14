@@ -1,6 +1,6 @@
 {
   "tool": "rover_sim --bench",
-  "git_commit": "c8bfed7",
+  "git_commit": "cd0ceb9",
   "git_dirty": true,
   "seeds": [1, 20],
   "params_fnv": "9afce0b3",
