@@ -75,6 +75,8 @@ Hysteresis: the enter threshold (front 0.35 m) and the exit test (obstacle side 
 - **Hex-float CSV (`%a`) for records.** Decimal printing loses bits; `%a` round-trips exactly. The header carries an FNV-1a hash of `RoverParams`, so a replay with different tunables is refused instead of being reported as a mismatch.
 - **Tiny hand-written JSON reader for maps.** The map schema is a few numbers and a list of boxes. A JSON library would be a bigger dependency than the parser. Map files are checked against `sim/maps/MANIFEST.sha256` so they cannot be quietly made easier.
 - **Freerouting, then scripted fixes; no hand-placed copper.** The drone board burned about $17 on LLM hand-routing and never finished. Here the router draws every path, and the post-route script only changes widths, adds DRC-checked fan-out vias and pours, and moves silk. Every step reruns and is checked with kicad-cli DRC (details under Hardware, Routing).
+- **Chassis as FeatureScript custom features driven by Part Studio variables.** Each item (deck, mounts, bay, brackets, standoffs, IMU pad, slots) is a short function in `mechanical/onshape/rover.fs` that reads `#variables`. This is easier to read and explain than hundreds of lines of raw sketch JSON. Editing `#wheelbase` in Onshape regenerates everything (tested). `chassis.py` rebuilds all features on every run, so it is idempotent with no ID bookkeeping.
+- **Clearances measured on real solids, not with hand arithmetic.** Bought parts (wheels, motors, holder, PCB with a generous component envelope, sonar modules) are modelled as `REF` envelopes. The check measures all 351 pairs with `evDistance`, plus a temporary ±15° cone per transducer. The offline check fails if `mount_holes.json` or `params.py` changes after the live run.
 
 ## Firmware
 
@@ -362,6 +364,27 @@ bash hardware/export_fab.sh       # Gerbers, drill, BOM, pos, PDF, SVGs, mount_h
 
 `check_layout.py` was tested against a broken pins.h (SONAR_L_TRIG moved to GPIO19) and failed with two messages, as it should.
 
+## Mechanical
+
+A parametric chassis built in Onshape entirely through the REST API. Details, the full parameter table and sources are in [mechanical/README.md](mechanical/README.md). Render: [mechanical/chassis-iso.png](mechanical/chassis-iso.png). Onshape document: https://cad.onshape.com/documents/811b6ce9d2d7bb8eeae0d3f5/w/180f2dcb37aaf1f55b780c7f/e/cb30a81581763758e3f047f7 (private to the owner's account).
+
+- **Frame:** X forward, Y left, Z up (same as `control_step.h`). Origin at the deck centre, Z = 0 on the deck underside, mm.
+- **Layout:** a 200 x 104 x 4 mm deck. Four TT motors hang under it on 3 mm mount plates, cans facing inward, with wheelbase = track = 130 mm. The 2x18650 holder hangs under the rear deck in a walled bay with strap slots. The PCB sits on four 6 mm M3 standoffs on the rear deck, antenna forward. The MPU-6050 pad is at the chassis centre. Three HC-SR04 brackets at -30/0/+30° put the transducer axes at Z = 40 mm, above the wheels. Wiring slots let the motor and battery leads up through the deck.
+- **Standoffs come from `hardware/out/mount_holes.json`.** The KiCad frame is rotated -90° (no mirror) onto the chassis. They are built at (-34, ±36) and (-86, ±36), matching the transformed KiCad holes to 0.000 mm.
+- **Overall** 214 x 148 mm, 99.7 mm tall, 17.7 mm ground clearance.
+
+| Clearance (measured in Onshape) | Min (mm) |
+|---|---|
+| Wheel to deck | 4.00 |
+| Wheel to battery bay | 33.00 |
+| PCB envelope to sonar brackets | 70.74 |
+| PCB envelope to battery bay | 10.00 |
+| ±15° x 0.3 m beam cone to wheels | 13.33 |
+| ±15° x 0.3 m beam cone to chassis and other parts | 5.92 |
+| Every one of 351 solid pairs not designed to touch | 3.00 |
+
+Required minimum: 2 mm. The beam cones are built from each transducer face as measured, inside the measurement call only.
+
 ## How to run
 
 ```sh
@@ -401,6 +424,14 @@ Phase 4 check (routing and fab outputs):
 kicad-cli sch erc --severity-all --exit-code-violations -o /tmp/rover_erc.rpt hardware/kicad/rover.kicad_sch && kicad-cli pcb drc --schematic-parity --severity-error --format json -o /tmp/rover_drc.json hardware/kicad/rover.kicad_pcb && python3 -c "import json,glob;d=json.load(open('/tmp/rover_drc.json'));assert not d.get('violations') and not d.get('unconnected_items') and not d.get('schematic_parity'),'DRC';assert glob.glob('hardware/out/gerbers/*.gbr') or glob.glob('hardware/out/gerbers/*.g*'),'gerbers';assert glob.glob('hardware/out/gerbers/*.drl'),'drill';h=json.load(open('hardware/out/mount_holes.json'));assert len(h['holes'])==4,'holes'"
 ```
 
+Phase 5 check (mechanical; offline, validates the committed live report):
+
+```sh
+python3 -m pytest -q mechanical/tests && python3 mechanical/check_fit.py
+```
+
+Rebuild and re-measure in Onshape (needs `ONSHAPE_ACCESS_KEY` / `ONSHAPE_SECRET_KEY` in the environment): `python3 mechanical/onshape/chassis.py && python3 mechanical/check_fit.py --live`.
+
 If you edit a map on purpose, refresh the hashes: `cd sim/maps && sha256sum map*.json > MANIFEST.sha256`.
 
 ## Simulated vs built
@@ -415,5 +446,5 @@ If you edit a map on purpose, refresh the hashes: `cd sim/maps && sha256sum map*
 | ESP32 firmware | compiles for `esp32dev` with PlatformIO; never flashed, never run on a board |
 | KiCad schematic | ERC 0 errors / 0 warnings; every ESP32 pin net checked against `pins.h` |
 | KiCad PCB | routed by Freerouting; DRC 0 errors / 0 unconnected / 0 parity; Gerbers, drill, BOM exported. Never sent to a fab; Gerbers need human review |
-| Onshape chassis | not started (phase 5) |
+| Onshape chassis | live Part Studio regenerates with every feature OK; fit/clearance report measured in Onshape and committed. Never printed; motor-end, can-pitch, holder and insert dimensions marked as estimates need measuring |
 | Physical rover | not built, never flashed, never bench-tested |

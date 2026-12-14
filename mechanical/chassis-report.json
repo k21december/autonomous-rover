@@ -1,5 +1,5 @@
 {
- "generated_utc": "2026-12-14T16:50:14Z",
+ "generated_utc": "2026-12-14T16:53:03Z",
  "document": {
   "did": "811b6ce9d2d7bb8eeae0d3f5",
   "wid": "180f2dcb37aaf1f55b780c7f",
@@ -1229,8 +1229,8 @@
   "beam_cone_to_wheels": {
    "min_mm": 13.3342,
    "pair": [
-    "REF sonar right",
-    "REF wheel FR"
+    "REF sonar left",
+    "REF wheel FL"
    ]
   },
   "beam_cone_to_chassis_and_parts": {
