@@ -153,13 +153,14 @@ int runBench(const rover::RoverParams& params, const std::string& json_path, boo
                 pass_rms ? "ok" : "FAIL", kMaxReactionMed, pass_med ? "ok" : "FAIL");
 
     if (!json_path.empty()) {
+        // before fopen: truncating a tracked results file would itself count as a change
+        const std::string commit = shell("git rev-parse --short HEAD 2>/dev/null");
+        const bool dirty = !shell("git status --porcelain --untracked-files=no 2>/dev/null").empty();
         std::FILE* o = std::fopen(json_path.c_str(), "w");
         if (!o) {
             std::fprintf(stderr, "bench: cannot write %s\n", json_path.c_str());
             return 2;
         }
-        const std::string commit = shell("git rev-parse --short HEAD 2>/dev/null");
-        const bool dirty = !shell("git status --porcelain --untracked-files=no 2>/dev/null").empty();
         std::fprintf(o, "{\n  \"tool\": \"rover_sim --bench\",\n  \"git_commit\": \"%s\",\n  \"git_dirty\": %s,\n",
                      commit.c_str(), dirty ? "true" : "false");
         std::fprintf(o, "  \"seeds\": [1, %d],\n  \"params_fnv\": \"%08x\",\n  \"params\": {", kSeeds,
