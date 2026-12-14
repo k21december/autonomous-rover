@@ -6,7 +6,7 @@ A 4-wheel skid-steer ESP32 rover that drives along a straight reference line (y 
 
 The controller is one portable C++17 function, `controlStep()` in `core/`. The desktop simulator in `sim/` calls that exact file in closed loop with noisy motor, chassis and sensor models. The ESP32 firmware in `firmware/` compiles the same file with PlatformIO. Firmware is only ever compiled, never flashed.
 
-Status: phases 1-2 are done: control core, simulator, record/replay, unit tests, ESP32 firmware (compiles for `esp32dev`) and the 10-map x 20-seed benchmark. The KiCad board and Onshape chassis are later phases (see `PLAN.md`).
+Status: phases 1-3 are done: control core, simulator, record/replay, unit tests, ESP32 firmware (compiles for `esp32dev`), the 10-map x 20-seed benchmark, and the KiCad schematic (ERC clean) with a placed, unrouted PCB. Routing/Gerbers and the Onshape chassis are later phases (see `PLAN.md`).
 
 ## Architecture
 
@@ -212,6 +212,102 @@ Lateral error columns pool every 1 ms physics step of every run on that map (not
 
 The phase-1 README showed 164/200 for an earlier controller version; this table replaces it.
 
+## Hardware
+
+KiCad 9 project in `hardware/kicad/rover.kicad_pro`. One schematic sheet, a 2-layer 80 x 60 mm board that is placed but not routed yet (routing is phase 4). Every part comes from the stock KiCad 9 libraries. The project carries its own `sym-lib-table` and `fp-lib-table`, so it opens on any machine with KiCad 9 installed, with no extra setup. The schematic was built with the kicad-sch MCP tools; footprint placement is batch-scripted in `hardware/place.py` (pcbnew Python).
+
+### Power rails
+
+```
+J1 BAT 2S (6.0-8.4 V) +
+   └─BAT_IN─► Q1 P-FET (reverse polarity) ─BAT_PROT─► J2 switch header ─► VBAT ─┬─ NT1 ─► VM ─► C1 470 uF, U2/U3 VM pins (10 uF + 100 nF each)
+                                                                                ├─► U4 AP63203 buck (1.1 MHz) ─► +3V3 ─► U1 ESP32, U2/U3 VCC, sensor + IMU headers
+                                                                                └─► R2 20k / R3 10k ─► VBAT_SENSE (GPIO39, ADC1)
+J1 BAT − ─── GND_MOT (drivers, C1, all VM caps) ─── NT2 ─── GND (ESP32, buck, sensors, divider)
+```
+
+- **Reverse-polarity P-MOSFET (DMP3013SFV, -30 V, 9.5 mOhm) instead of a diode.** Drain goes to the battery, source to the load, and the gate goes to battery minus through R1 (10k). With the battery the right way round, the body diode conducts first, then V_GS = -V_BAT turns the FET fully on. At 3 A it drops about 30 mV. A Schottky would drop about 0.45 V and burn about 1.4 W, and the motors would lose that voltage. Reversed, the gate sits above the source and the body diode is blocking, so nothing conducts. V_GS is at most 8.4 V, so there is no Zener clamp. I haven't checked the gate rating against a 3S pack; a 3S pack would need a Zener.
+- **J2 is an optional power-switch header** in series after Q1. A panel switch or a jumper has to be fitted for the board to run.
+- **VM is VBAT, joined through net tie NT1 at the battery entry.** VM and VBAT are the same voltage. They are kept as two named nets so the motor supply and the logic supply leave the battery as separate branches, and the net classes and router can treat them separately.
+- **Buck, not LDO, for 3.3 V.** Going from 7.4 V to 3.3 V at about 300 mA, an LDO would burn about 1.2 W. The AP63203WU is a fixed-3.3 V, 2 A, 3.8-32 V input synchronous buck. Its parts follow the datasheet's Table 2 for 3.3 V: L = 3.9 uH, C_in = 10 uF, C_out = 2 x 22 uF, C_bst = 100 nF. FB goes straight to VOUT, which is how the fixed versions are wired (datasheet Figure 21). EN is tied to VIN, which the datasheet allows, so the buck starts as soon as power is applied. (The task spec said "22 uF output"; I used the datasheet's 2 x 22 uF.) KiCad's `AP63203WU` symbol inherits from `AP63200WU`, and the MCP tool can't flatten inherited symbols, so the schematic uses the `AP63200WU` symbol (same pinout) with Value = AP63203WU.
+- **VBAT divider 20k / 10k (ratio 3.0)** matches `kVbatDividerRatio` in `firmware/hal_vbat.cpp`. A full 8.4 V pack gives 2.8 V at the pin. C7 (100 nF) with the 6.7 k source impedance makes a low-pass at about 240 Hz, which strips the 20 kHz PWM ripple and gives the ADC's sample capacitor a stiff source. `check_layout.py` fails if the resistor values and the firmware constant ever disagree.
+
+### Star ground
+
+There are two ground nets. `GND_MOT` carries the motor return: amps of brushed-motor current chopped at 20 kHz. That covers TB6612 PGND and GND, the bulk cap and all VM caps. `GND` (logic) carries the ESP32, the buck and the sensors. Net tie **NT2** joins them at exactly one point, next to J1's negative pin.
+
+Why: if the motor current flowed through copper that the ESP32 also uses as ground, the I x R drop and inductive kicks along that copper would shift the ESP32's 0 V reference. That shows up as brown-out resets, noisy ADC readings and false sonar echoes. With a single join at the battery, motor current goes from the drivers straight back to the battery and never crosses logic copper. In the schematic they are separate nets, so ERC, the router and copper pours treat them as separate. The net-tie footprint is KiCad's way of saying "these two nets touch here on purpose" without a DRC short.
+
+Both TB6612 ground pins (logic GND and PGND) go to `GND_MOT`, because they are one chip with one ground. Their 3.3 V logic inputs are therefore referenced to `GND_MOT`. The offset to the ESP32's ground is the drop along `GND_MOT` back to the star point, which is tens of mV on a 1 mm trace or pour. The TB6612 input threshold is 0.7 x VCC (2.3 V), so that offset is lost in the noise margin. The TB6612 VCC caps also return to `GND_MOT`, since a decoupling cap has to return to the ground of the chip it decouples.
+
+### Decoupling and why each value
+
+| Where | Parts | Value | Why |
+|---|---|---|---|
+| VM bulk, between the two drivers | C1 | 470 uF 16 V electrolytic | Supplies the motor current steps at start, reversal and every PWM edge, so the inductance of the battery leads doesn't make VM dip or spike. 16 V is about 2x the 8.4 V maximum. |
+| Each TB6612 VM pin group | C11, C13 (U2); C16, C18 (U3) | 10 uF 25 V, 1206 | Local charge for the 20 kHz PWM current edges, close to the pins. The 25 V rating and the 1206 size are there because ceramics lose much of their capacitance under DC bias. |
+| Same pins, high frequency | C12, C14; C17, C19 | 100 nF, 0603 | Low ESL for the fast switching edges that the 10 uF can't reach. |
+| TB6612 VCC | C15, C20 | 100 nF | Logic supply bypass. |
+| Buck input | C2 + C3 | 10 uF 25 V + 100 nF | The datasheet's C_in. The buck draws 1.1 MHz pulsed current from VIN. The 100 nF goes right at the pin for the edges. |
+| Buck bootstrap | C4 | 100 nF | The datasheet's C_bst, which supplies the high-side gate drive. |
+| Buck output | C5, C6 | 2 x 22 uF | The datasheet's C_out. Sets output ripple and load-step response. |
+| ESP32 VDD | C9 + C10 | 10 uF + 100 nF | Wi-Fi TX bursts pull a few hundred mA in microseconds. The 10 uF holds 3.3 V up through a burst and the 100 nF handles the edges. |
+| Each sensor / IMU header | C21-C24 | 100 nF | HC-SR04P pings draw current pulses through a long cable. The cap at the header keeps them off the 3.3 V rail. |
+| EN | R4 + C8 | 10k + 1 uF | Time constant of about 10 ms, so EN rises only after 3.3 V is stable at power-up. The ESP32 requires that. |
+| VBAT_SENSE | C7 | 100 nF | ADC filter (see above). |
+
+The spec asked for "10 uF + 100 nF on each VM pin". The TB6612 has VM1 (pin 24) and VM2/VM3 (pins 13 and 14, which sit next to each other). Each driver gets one pair at VM1 and one pair shared by pins 13/14, so that is two pairs per driver, not three. The two adjacent pins would end up sharing one pair of pads in the layout anyway.
+
+### TB6612FNG, not L298N
+
+| | TB6612FNG | L298N |
+|---|---|---|
+| Output stage | MOSFET H-bridge, about 0.5 Ohm total | Bipolar Darlington, about 1.8-3 V total drop at 1 A |
+| At 7.4 V and 1 A | about 0.5 V lost, about 0.5 W | about 2-3 V lost (a third of the pack), 2-3 W, needs a heatsink |
+| Current | 1.2 A continuous / 3.2 A peak per channel | 2 A per channel |
+| Logic | VCC 2.7-5.5 V, so 3.3 V logic is native | 5 V logic supply, marginal at 3.3 V |
+| PWM | up to 100 kHz (we use 20 kHz) | about 25-40 kHz in practice |
+| Size | SSOP-24 | Multiwatt-15 plus heatsink |
+
+The cost is the current rating. A TT motor stall (about 1-1.5 A) is near the 1.2 A continuous limit. That is why each motor gets its own channel (2 drivers x 2 channels), why the firmware caps duty at 0.70, and why STBY is pulled low by R6 so the motors stay off while the ESP32 boots. The TB6612 also has built-in thermal shutdown.
+
+### ESP32 and connectors
+
+- U1 is an ESP32-WROOM-32E. Every GPIO net follows `core/include/rover/pins.h`; `check_layout.py` checks each constant against the netlist. Net names describe function (`MOT_FL_PWM`, `MOT_L_IN1`, ...). A table in the script maps them to the pins.h names. KiCad's U2 is pins.h `U1_*` (left driver) and KiCad's U3 is pins.h `U2_*` (right driver), because U1 is the ESP32 in KiCad.
+- J3 is the UART programming header, in this order: 3V3, GND, TX (ESP32 U0TXD), RX (ESP32 U0RXD), EN, IO0. SW1 is EN/reset and SW2 is BOOT (IO0 to GND, with a 10k pull-up R5).
+- The spare GPIOs (2, 5, 12, 15, 19) and the module's NC pins have no-connect flags.
+- J8/J9/J10 are the sonar headers (3V3, TRIG, ECHO, GND) for HC-SR04P. J11 is the MPU-6050 header (3V3, GND, SDA, SCL) with 4.7k pull-ups R7/R8.
+- Battery connector J1 is a JST-VH (3.96 mm pitch, about 10 A). Motor connectors J4-J7 are JST-XH (3 A per pin, above TT stall current).
+
+### PCB (placed, not routed)
+
+- 80 x 60 mm, 2 layers, 4x M3 holes (`MountingHole_3.2mm_M3`) 4 mm in from each corner.
+- **The logic side is on the left:** the ESP32 at the top edge, its caps, the EN/BOOT parts, the UART header, the divider, the sensor headers and the buck. **The motor side is on the right:** the two drivers with their VM caps, C1 between them, and the motor connectors on the right edge next to their driver.
+- **The battery entry sits on the bottom edge** (J1, Q1, J2, NT1, NT2) between the two sides, with the buck right next to it. So the star point is physically where the two sides meet.
+- **The ESP32 antenna overhangs the top edge by 6.5 mm.** The antenna section is 6.2 mm long, so no board copper sits under it. The footprint's own antenna keepout is therefore off the board, and a 1 mm keepout strip (no tracks, vias or pour) runs along the top edge beside the module.
+- **Net classes**, set in the project before routing:
+
+| Class | Nets | Track | Clearance | Via |
+|---|---|---|---|---|
+| Power | VBAT, VM, GND_MOT, GND, BAT_IN, BAT_PROT | 1.0 mm | 0.3 mm | 0.8 / 0.4 mm |
+| Power3V3 | +3V3 | 0.5 mm | 0.2 mm | 0.6 / 0.3 mm |
+| Motor | M1_A ... M4_B | 0.5 mm | 0.2 mm | 0.8 / 0.4 mm |
+| Default | all signals | 0.25 mm | 0.2 mm | 0.6 / 0.3 mm |
+
+  BAT_IN and BAT_PROT carry the full battery current, so they are Power too. I added the Motor class, which the spec didn't ask for: the motor outputs carry up to 1.2 A, which is too much for 0.25 mm, but a 1.0 mm track won't fit the TB6612's 0.65 mm pin pitch.
+- Local labels make KiCad prefix the board net names with `/` (`/VBAT`). The check script strips that prefix.
+
+### Checks
+
+```sh
+bash hardware/check_erc.sh        # kicad-cli sch erc --severity-all --exit-code-violations
+python3 hardware/check_layout.py  # outline 80x60, 4 M3 holes 4 mm from corners, every footprint inside, no courtyard
+                                  # overlaps (kicad-cli DRC), net classes, pins.h vs netlist (+ far-end pins), divider ratio
+python3 hardware/place.py         # re-apply the placement table (idempotent)
+```
+
+`check_layout.py` was tested against a broken pins.h (SONAR_L_TRIG moved to GPIO19) and failed with two messages, as it should.
+
 ## How to run
 
 ```sh
@@ -239,6 +335,12 @@ Phase 2 check (what the pipeline runs; includes phase 1):
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && ctest --test-dir build --output-on-failure && pio run -e esp32dev && ./build/rover_sim --bench --assert --json results/bench.json && python3 scripts/check_bench.py results/bench.json
 ```
 
+Phase 3 check (hardware):
+
+```sh
+kicad-cli sch erc --severity-all --exit-code-violations -o /tmp/rover_erc.rpt hardware/kicad/rover.kicad_sch && python3 hardware/check_layout.py
+```
+
 If you edit a map on purpose, refresh the hashes: `cd sim/maps && sha256sum map*.json > MANIFEST.sha256`.
 
 ## Simulated vs built
@@ -251,6 +353,7 @@ If you edit a map on purpose, refresh the hashes: `cd sim/maps && sha256sum map*
 | Simulator, maps, record/replay, benchmark | written and tested; `results/bench.json` committed |
 | All performance numbers above | **simulated only** |
 | ESP32 firmware | compiles for `esp32dev` with PlatformIO; never flashed, never run on a board |
-| KiCad board, Gerbers | not started (phases 3-4) |
+| KiCad schematic | ERC 0 errors / 0 warnings; every ESP32 pin net checked against `pins.h` |
+| KiCad PCB | outline, holes, placement and net classes done and checked; not routed, no Gerbers yet (phase 4) |
 | Onshape chassis | not started (phase 5) |
 | Physical rover | not built, never flashed, never bench-tested |
