@@ -1,5 +1,6 @@
 #include "metrics.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -7,24 +8,35 @@ namespace sim {
 
 double Metrics::rmsLateral() const { return n_y ? std::sqrt(sum_y2 / static_cast<double>(n_y)) : 0.0; }
 
-void Metrics::physicsStep(double t, double obstacle_range, double y) {
+void Metrics::physicsStep(double t, double front_range, double side_range, double y) {
     sum_y2 += y * y;
     sum_abs_y += std::fabs(y);
     ++n_y;
-    if (armed_ && obstacle_range < d_trigger) {
-        pending_ = t;
+    if (armed_ && front_range < d_slow) {
         armed_ = false;
-    } else if (!armed_ && pending_ < 0 && obstacle_range > d_trigger + 0.10) {
+        if (responding_) ++already; // nothing to react to: the last output is already slowed/avoiding
+        else pending_ = t;
+    } else if (!armed_ && pending_ < 0 && front_range > d_slow + 0.10) {
         armed_ = true; // hysteresis: one hovering obstacle is one encounter
+    }
+    // Side-cone passes: the controller is not meant to slow for these, so they are only counted.
+    if (!side_active_ && side_range < d_slow) {
+        side_active_ = true;
+        side_front_ = false;
+    }
+    if (side_active_ && front_range < d_slow) side_front_ = true;
+    if (side_active_ && side_range > d_slow + 0.10) {
+        side_active_ = false;
+        if (!side_front_) ++side_only;
     }
 }
 
 void Metrics::controlOutput(double t, const rover::RoverDebug& dbg) {
-    if (pending_ < 0) return;
-    const bool left_cruise = dbg.mode != rover::Mode::CRUISE && dbg.mode != rover::Mode::CALIBRATE;
-    const bool slowed = dbg.fwd < 0.8f * fwd_cruise; // forward speed dropped by more than 20 %
-    if (left_cruise || slowed) {
-        reactions.push_back(t - pending_);
+    // CRUISE commands exactly fwd_cruise until the filtered front range drops below d_slow,
+    // so any lower fwd (or leaving CRUISE) is the controller's first response.
+    responding_ = (dbg.mode != rover::Mode::CRUISE && dbg.mode != rover::Mode::CALIBRATE) || dbg.fwd < fwd_cruise;
+    if (pending_ >= 0 && responding_) {
+        reactions.push_back(std::max(0.0, t - pending_)); // an output never precedes its encounter; clamp anyway
         pending_ = -1.0;
     }
 }
@@ -32,6 +44,7 @@ void Metrics::controlOutput(double t, const rover::RoverDebug& dbg) {
 void Metrics::finish(double t) {
     time = t;
     if (pending_ >= 0) ++missed;
+    if (side_active_ && !side_front_) ++side_only;
 }
 
 std::string Metrics::summary() const {
@@ -44,7 +57,7 @@ std::string Metrics::summary() const {
         std::snprintf(buf, sizeof buf, "%s%.0f", i ? "," : "", reactions[i] * 1000.0);
         s += buf;
     }
-    std::snprintf(buf, sizeof buf, "] missed=%d", missed);
+    std::snprintf(buf, sizeof buf, "] missed=%d already=%d side_only=%d", missed, already, side_only);
     return s + buf;
 }
 

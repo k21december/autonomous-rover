@@ -17,6 +17,8 @@ struct RunConfig {
     std::FILE* record = nullptr; // CSV rows written here when set (see writeRecordHeader)
     // Test hook: extra true yaw rate (rad/s) added to the chassis between kick_t0 and kick_t1.
     double kick_t0 = -1.0, kick_t1 = -1.0, kick_rate = 0.0;
+    // Test hook: at popup_t a 0.1 x 0.4 m box appears popup_dist ahead of the front sonar.
+    double popup_t = -1.0, popup_dist = 0.6;
 };
 
 struct TrajPoint { double t; Pose pose; };

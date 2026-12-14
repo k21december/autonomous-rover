@@ -1,4 +1,5 @@
 // Unit tests. Plain CHECK macro instead of a framework: one file, no dependency.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -191,6 +192,28 @@ static void testMap00() {
     }
 }
 
+static void testPopupReaction() {
+    // A box appears 0.6 m ahead during straight cruise on the empty map. The front sonar is read
+    // every 3rd tick (60 ms) and its echo lands one tick after the ping, so the response must come
+    // 20..80 ms later; 100 ms leaves room for one noisy reading. Sweep one full round-robin cycle.
+    const sim::Map m = loadOrDie("map00");
+    double lo = 1.0, hi = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        sim::RunConfig cfg;
+        cfg.seed = 7;
+        cfg.popup_t = 2.0 + 0.005 * i;
+        const sim::Metrics r = sim::runSim(m, cfg).metrics;
+        CHECK(!r.reactions.empty() && r.already == 0);
+        if (r.reactions.empty()) continue;
+        const double rx = r.reactions.front();
+        CHECK(rx >= 0.020 && rx <= 0.100);
+        lo = std::min(lo, rx);
+        hi = std::max(hi, rx);
+    }
+    CHECK(hi - lo >= 0.040); // the sonar phase really varies across the sweep
+    std::printf("pop-up reaction %.0f..%.0f ms over one sonar cycle\n", 1e3 * lo, 1e3 * hi);
+}
+
 static void testMapsLoad() {
     for (int i = 0; i < 10; ++i) {
         char name[8];
@@ -214,6 +237,7 @@ int main() {
     testRecordReplay();
     testMap00();
     testMapsLoad();
+    testPopupReaction();
     std::printf("%s (%d failures)\n", g_fail ? "FAILED" : "all tests passed", g_fail);
     return g_fail ? 1 : 0;
 }

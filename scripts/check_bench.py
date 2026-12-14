@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate results/bench.json independently of rover_sim.
 
-Checks: 10 maps x seeds 1..20, each map's sha256 equals sim/maps/MANIFEST.sha256
+Checks: 10 maps x seeds 1..20, no negative reaction times, each map's sha256 equals sim/maps/MANIFEST.sha256
 and the file on disk, every aggregate re-derived from the per-run rows, and the
 pass thresholds. Exit 0 only if all hold.
 usage: check_bench.py results/bench.json [--root REPO_ROOT]
@@ -47,6 +47,8 @@ def aggregate(runs):
         "rms_lat_m": math.sqrt(sum(r["sum_y2"] for r in runs) / n_y),
         "mean_lat_m": sum(r["sum_abs_y"] for r in runs) / n_y,
         "reactions": len(rx),
+        "already_responding": sum(r["already_responding"] for r in runs),
+        "side_only_passes": sum(r["side_only_passes"] for r in runs),
         "reaction_median_s": quantile(rx, 0.5),
         "reaction_p95_s": quantile(rx, 0.95),
     }
@@ -79,6 +81,8 @@ def check(bench, root):
             errors.append(f"{tag}: seeds are not exactly 1..20")
             continue
         for r in runs:
+            if any(x < 0 for x in r["reactions_s"]):
+                errors.append(f"{tag} seed {r['seed']}: negative reaction time {min(r['reactions_s'])}")
             if r["success"] != int(not r["collision"] and not r["timeout"]):
                 errors.append(f"{tag} seed {r['seed']}: success flag inconsistent with collision/timeout")
         agg = aggregate(runs)

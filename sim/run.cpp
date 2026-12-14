@@ -40,10 +40,12 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
     const float r_max_f = static_cast<float>(sonar.r_max);
     float held_range[3] = {r_max_f, r_max_f, r_max_f};
     Pose trigger_pose = pose; // pose when the sonar now being read was fired (one tick ago)
+    Map world = map;          // live world: map plus the pop-up box once it has appeared
+    bool trigger_popup = false; // pop-up box existed when that sonar was fired (echo sees the world at the ping)
 
     RunResult res;
     Metrics& m = res.metrics;
-    m.d_trigger = p.d_trigger;
+    m.d_slow = p.d_slow;
     m.fwd_cruise = p.fwd_cruise;
     rover::RoverState st{};
     const double slip_k = std::sqrt(2.0 * kPhysicsDt / kSlipTau) * kSlipSigma;
@@ -55,10 +57,11 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
         in.dt = static_cast<float>(kStepsPerTick * kPhysicsDt);
         if (k > 0) {
             const int j = static_cast<int>((k - 1) % 3);
-            held_range[j] = static_cast<float>(sonar.measure(map, trigger_pose, kSonarMounts[j], rng));
+            held_range[j] = static_cast<float>(sonar.measure(trigger_popup ? world : map, trigger_pose, kSonarMounts[j], rng));
             in.range_fresh[j] = true;
         }
         trigger_pose = pose;
+        trigger_popup = world.boxes.size() > map.boxes.size();
         for (int j = 0; j < 3; ++j) in.range_m[j] = held_range[j];
         in.gyro_z = static_cast<float>(omega + gyro_bias + kGyroNoise * gauss(rng));
         in.vbat = static_cast<float>(vbat + kVbatNoise * gauss(rng));
@@ -90,11 +93,17 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
             pose.th += omega * kPhysicsDt;
             t += kPhysicsDt;
 
-            double obstacle = sonar.r_max;
-            for (const SonarMount& sm : kSonarMounts) obstacle = std::min(obstacle, sonar.trueRange(map, pose, sm, false));
-            m.physicsStep(t, obstacle, pose.y);
+            if (cfg.popup_t >= 0 && t >= cfg.popup_t - 1e-9 && world.boxes.size() == map.boxes.size()) {
+                // shortcut: axis-aligned box, so only meaningful while the heading is near 0 (straight runs)
+                const double x0 = pose.x + kSonarMounts[1].x + cfg.popup_dist;
+                world.boxes.push_back({x0, pose.y - 0.2, x0 + 0.1, pose.y + 0.2});
+            }
+            const double front = sonar.trueRange(world, pose, kSonarMounts[1], false);
+            const double side = std::min(sonar.trueRange(world, pose, kSonarMounts[0], false),
+                                         sonar.trueRange(world, pose, kSonarMounts[2], false));
+            m.physicsStep(t, front, side, pose.y);
 
-            if (collides(map, pose)) { m.collision = true; break; }
+            if (collides(world, pose)) { m.collision = true; break; }
             if (pose.x + 0.5 * kBodyLength * std::cos(pose.th) >= map.goal_x) { m.goal = true; break; } // front bumper
             if (t >= map.timeout - 1e-9) { m.timeout = true; break; }
         }

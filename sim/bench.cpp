@@ -68,7 +68,7 @@ void writeParams(std::FILE* o, const rover::RoverParams& p) {
 }
 
 struct Agg {
-    int runs = 0, ok = 0, collisions = 0, timeouts = 0, missed = 0;
+    int runs = 0, ok = 0, collisions = 0, timeouts = 0, missed = 0, already = 0, side_only = 0;
     double sum_y2 = 0, sum_abs_y = 0;
     long n_y = 0;
     std::vector<double> reactions;
@@ -78,6 +78,8 @@ struct Agg {
         collisions += m.collision;
         timeouts += m.timeout;
         missed += m.missed;
+        already += m.already;
+        side_only += m.side_only;
         sum_y2 += m.sum_y2;
         sum_abs_y += m.sum_abs_y;
         n_y += m.n_y;
@@ -90,9 +92,9 @@ struct Agg {
         std::fprintf(o,
                      "\"success_rate\": %s, \"successes\": %d, \"runs\": %d, \"collisions\": %d, \"timeouts\": %d, "
                      "\"mean_lat_m\": %s, \"rms_lat_m\": %s, \"reactions\": %zu, \"missed_reactions\": %d, "
-                     "\"reaction_median_s\": %s, \"reaction_p95_s\": %s",
+                     "\"already_responding\": %d, \"side_only_passes\": %d, \"reaction_median_s\": %s, \"reaction_p95_s\": %s",
                      num(success()).c_str(), ok, runs, collisions, timeouts, num(meanAbs()).c_str(), num(rms()).c_str(),
-                     reactions.size(), missed, num(quantile(reactions, 0.5)).c_str(),
+                     reactions.size(), missed, already, side_only, num(quantile(reactions, 0.5)).c_str(),
                      num(quantile(reactions, 0.95)).c_str());
     }
 };
@@ -128,9 +130,10 @@ int runBench(const rover::RoverParams& params, const std::string& json_path, boo
             char b[512];
             std::snprintf(b, sizeof b,
                           "%s\n        {\"seed\": %u, \"success\": %d, \"collision\": %d, \"timeout\": %d, \"time_s\": %s, "
-                          "\"sum_y2\": %s, \"sum_abs_y\": %s, \"n_y\": %ld, \"missed\": %d, \"reactions_s\": [",
+                          "\"sum_y2\": %s, \"sum_abs_y\": %s, \"n_y\": %ld, \"missed\": %d, \"already_responding\": %d, "
+                          "\"side_only_passes\": %d, \"reactions_s\": [",
                           seed == 1 ? "" : ",", seed, m.success(), m.collision, m.timeout, num(m.time).c_str(),
-                          num(m.sum_y2).c_str(), num(m.sum_abs_y).c_str(), m.n_y, m.missed);
+                          num(m.sum_y2).c_str(), num(m.sum_abs_y).c_str(), m.n_y, m.missed, m.already, m.side_only);
             runs_json[mi] += b + rx + "]}";
         }
         const Agg& a = per_map[mi];

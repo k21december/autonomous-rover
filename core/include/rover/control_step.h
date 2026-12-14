@@ -86,7 +86,7 @@ struct RoverParams {
     float d_backup_clear = 1.0f; // m, BACKUP reverses until the front reads this (room to steer round)
     float backup_max_time = 2.0f;// s, BACKUP ends after this even if the front is still close
     // Evaluation only (not used by controlStep): reaction-time trigger distance
-    float d_trigger = 0.40f;     // m, see README "Metrics definitions"
+    float d_trigger = 0.40f;     // m, unused since reaction time starts at d_slow; kept so params_fnv and old logs stay valid
 };
 
 // Explicit controller state. Zero-initialise ({}), then pass to every call.

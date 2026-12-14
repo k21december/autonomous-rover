@@ -9,7 +9,7 @@ namespace sim {
 
 struct Metrics {
     // inputs
-    float d_trigger = 0.40f;  // m, from RoverParams::d_trigger
+    float d_slow = 0.80f;     // m, from RoverParams::d_slow (front range where the controller starts slowing)
     float fwd_cruise = 0.55f; // nominal-duty units, from RoverParams::fwd_cruise
 
     // results
@@ -18,15 +18,17 @@ struct Metrics {
     double sum_y2 = 0.0;        // sum of true y^2 over physics steps
     double sum_abs_y = 0.0;     // sum of true |y| over physics steps
     long n_y = 0;
-    std::vector<double> reactions; // s, one per obstacle encounter that got a reaction
-    int missed = 0;                // encounters still unanswered when the run ended
+    std::vector<double> reactions; // s, one per front-cone encounter that got a response, >= 0
+    int missed = 0;                // front encounters still unanswered when the run ended
+    int already = 0;               // front encounters that began with the controller already responding
+    int side_only = 0;             // side-cone passes with no front encounter: counted, not reactions
 
     bool success() const { return goal && !collision && !timeout; }
     double rmsLateral() const;
 
-    // Called every physics step with the true (noise-free) nearest obstacle range
-    // over all three sonar cones, walls excluded, and the true lateral offset.
-    void physicsStep(double t, double obstacle_range, double y);
+    // Called every physics step with the true (noise-free) box range inside the front
+    // cone and the nearer of the two side cones (walls excluded), and the true lateral offset.
+    void physicsStep(double t, double front_range, double side_range, double y);
     // Called with every controller output (t = time the output takes effect).
     void controlOutput(double t, const rover::RoverDebug& dbg);
     void finish(double t);
@@ -34,8 +36,11 @@ struct Metrics {
     std::string summary() const;
 
 private:
-    double pending_ = -1.0; // time the current encounter started, < 0 when none
-    bool armed_ = true;     // re-armed once the obstacle range is back above d_trigger + 0.1 m
+    double pending_ = -1.0;    // time the current front encounter started, < 0 when none
+    bool armed_ = true;        // re-armed once the front range is back above d_slow + 0.1 m
+    bool responding_ = false;  // last controller output was slowed (fwd < cruise) or not in CRUISE
+    bool side_active_ = false; // a side cone has a box inside d_slow
+    bool side_front_ = false;  // ...and the front cone had one too during that side pass
 };
 
 } // namespace sim
