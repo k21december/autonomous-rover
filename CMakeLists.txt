@@ -23,7 +23,7 @@ target_compile_options(rover_sim PRIVATE ${WARN})
 add_executable(rover_tests tests/test_main.cpp)
 target_link_libraries(rover_tests PRIVATE rover_simlib)
 target_compile_options(rover_tests PRIVATE ${WARN})
-target_compile_definitions(rover_tests PRIVATE ROVER_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(rover_tests PRIVATE ROVER_SOURCE_DIR="${CMAKE_SOURCE_DIR}" ROVER_BUILD_DIR="${CMAKE_BINARY_DIR}")
 
 enable_testing()
 add_test(NAME unit COMMAND rover_tests)
