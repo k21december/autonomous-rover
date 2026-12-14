@@ -1,21 +1,25 @@
 // rover_sim: closed-loop run of the shared controlStep(), with record/replay.
 //   rover_sim --map sim/maps/map01.json [--seed N] [--record out.csv] [--traj pose.csv]
 //   rover_sim --replay out.csv
+//   rover_sim --bench [--assert] [--json results/bench.json]
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 
+#include "bench.h"
 #include "run.h"
 
 static int usage() {
     std::fprintf(stderr, "usage: rover_sim --map MAP.json [--seed N] [--record OUT.csv] [--traj POSE.csv]\n"
-                         "       rover_sim --replay REC.csv\n");
+                         "       rover_sim --replay REC.csv\n"
+                         "       rover_sim --bench [--assert] [--json OUT.json]\n");
     return 2;
 }
 
 int main(int argc, char** argv) {
-    std::string map_path, record_path, replay_path, traj_path;
+    std::string map_path, record_path, replay_path, traj_path, json_path;
+    bool bench = false, assert_thresholds = false;
     uint32_t seed = 1;
     for (int i = 1; i < argc; ++i) {
         const bool has_val = i + 1 < argc;
@@ -24,10 +28,14 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--record") && has_val) record_path = argv[++i];
         else if (!std::strcmp(argv[i], "--replay") && has_val) replay_path = argv[++i];
         else if (!std::strcmp(argv[i], "--traj") && has_val) traj_path = argv[++i];
+        else if (!std::strcmp(argv[i], "--json") && has_val) json_path = argv[++i];
+        else if (!std::strcmp(argv[i], "--bench")) bench = true;
+        else if (!std::strcmp(argv[i], "--assert")) assert_thresholds = true;
         else return usage();
     }
     const rover::RoverParams params{};
 
+    if (bench) return sim::runBench(params, json_path, assert_thresholds);
     if (!replay_path.empty()) {
         const sim::ReplayResult r = sim::replayFile(replay_path, params);
         std::printf("replay %s rows=%ld mismatches=%ld %s%s\n", r.ok ? "OK" : "FAIL", r.rows, r.mismatches,

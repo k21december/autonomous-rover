@@ -9,6 +9,7 @@ double Metrics::rmsLateral() const { return n_y ? std::sqrt(sum_y2 / static_cast
 
 void Metrics::physicsStep(double t, double obstacle_range, double y) {
     sum_y2 += y * y;
+    sum_abs_y += std::fabs(y);
     ++n_y;
     if (armed_ && obstacle_range < d_trigger) {
         pending_ = t;

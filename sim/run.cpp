@@ -148,7 +148,7 @@ ReplayResult replayFile(const std::string& path, const rover::RoverParams& p) {
 
     rover::RoverState st{};
     while (std::getline(f, line)) {
-        if (line.empty()) continue;
+        if (line.empty() || line[0] == '#') continue; // firmware notes such as "# FAILSAFE ..."
         std::vector<std::string> c;
         std::stringstream ss(line);
         for (std::string cell; std::getline(ss, cell, ',');) c.push_back(cell);

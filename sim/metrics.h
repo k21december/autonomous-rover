@@ -16,6 +16,7 @@ struct Metrics {
     bool goal = false, collision = false, timeout = false;
     double time = 0.0;          // s, simulated time at the end of the run
     double sum_y2 = 0.0;        // sum of true y^2 over physics steps
+    double sum_abs_y = 0.0;     // sum of true |y| over physics steps
     long n_y = 0;
     std::vector<double> reactions; // s, one per obstacle encounter that got a reaction
     int missed = 0;                // encounters still unanswered when the run ended
