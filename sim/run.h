@@ -32,9 +32,6 @@ constexpr int kStepsPerTick = 20;    // controller at 50 Hz
 RunResult runSim(const Map& map, const RunConfig& cfg);
 
 // ---- record / replay ----
-// FNV-1a over the bytes of RoverParams (all floats, no padding), so a replay
-// with different tunables is refused instead of reported as a mismatch.
-uint32_t paramsHash(const rover::RoverParams& p);
 void writeRecordHeader(std::FILE* f, const std::string& map, uint32_t seed, const rover::RoverParams& p);
 void writeRecordRow(std::FILE* f, long k, const rover::RoverInputs& in, const rover::MotorCommands& out);
 

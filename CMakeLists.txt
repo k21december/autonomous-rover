@@ -9,7 +9,8 @@ set(WARN -Wall -Wextra -Werror -Wpedantic)
 # The one copy of the controller. firmware/ (phase 2) compiles this same file.
 add_library(rover_core core/src/control_step.cpp)
 target_include_directories(rover_core PUBLIC core/include)
-target_compile_options(rover_core PRIVATE ${WARN} -Wdouble-promotion -Wfloat-conversion)
+# -ffp-contract=off on both builds: no fused multiply-add, so x86 and Xtensa round the same way
+target_compile_options(rover_core PRIVATE ${WARN} -Wdouble-promotion -Wfloat-conversion -ffp-contract=off)
 
 add_library(rover_simlib sim/world.cpp sim/metrics.cpp sim/run.cpp)
 target_include_directories(rover_simlib PUBLIC sim)

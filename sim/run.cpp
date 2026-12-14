@@ -105,18 +105,9 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
     return res;
 }
 
-uint32_t paramsHash(const rover::RoverParams& p) {
-    static_assert(sizeof(rover::RoverParams) % sizeof(float) == 0, "RoverParams must be all floats");
-    unsigned char bytes[sizeof p];
-    std::memcpy(bytes, &p, sizeof p);
-    uint32_t h = 2166136261u;
-    for (unsigned char b : bytes) h = (h ^ b) * 16777619u;
-    return h;
-}
-
 void writeRecordHeader(std::FILE* f, const std::string& map, uint32_t seed, const rover::RoverParams& p) {
     std::fprintf(f, "# rover_sim record v1 map=%s seed=%" PRIu32 " params_fnv=%08" PRIx32 "\n", map.c_str(), seed,
-                 paramsHash(p));
+                 rover::paramsHash(p));
     std::fprintf(f, "k,dt,range_l,range_f,range_r,fresh_l,fresh_f,fresh_r,gyro_z,vbat,"
                     "duty_fl,duty_rl,duty_fr,duty_rr,mode,heading,lateral,fwd,turn\n");
 }
@@ -145,11 +136,14 @@ ReplayResult replayFile(const std::string& path, const rover::RoverParams& p) {
     std::ifstream f(path);
     if (!f) { r.error = "cannot open " + path; return r; }
     std::string line;
-    if (!std::getline(f, line) || line.rfind("# rover_sim record v1", 0) != 0) { r.error = "not a rover_sim record"; return r; }
+    // Skip anything before the header: a firmware serial capture starts with boot messages.
+    bool found = false;
+    while (!found && std::getline(f, line)) found = line.rfind("# rover_sim record v1", 0) == 0;
+    if (!found) { r.error = "not a rover_sim record (no '# rover_sim record v1' header)"; return r; }
     const size_t hp = line.find("params_fnv=");
     if (hp == std::string::npos) { r.error = "header has no params_fnv"; return r; }
     const uint32_t want = static_cast<uint32_t>(std::stoul(line.substr(hp + 11), nullptr, 16));
-    if (want != paramsHash(p)) { r.error = "RoverParams differ from the ones used to record"; return r; }
+    if (want != rover::paramsHash(p)) { r.error = "RoverParams differ from the ones used to record"; return r; }
     std::getline(f, line); // column names
 
     rover::RoverState st{};

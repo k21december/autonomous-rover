@@ -118,4 +118,9 @@ MotorCommands controlStep(const RoverInputs& in, RoverState& st, const RoverPara
 // keeping the full turn term: forward speed is reduced first.
 void mixWheels(float fwd, float turn, float vbat, const RoverParams& p, float duty[MOTOR_COUNT]);
 
+// FNV-1a over the bytes of RoverParams (all floats, no padding). Written into
+// every record/log header by the sim and the firmware, so a replay with
+// different tunables is refused instead of reported as a mismatch.
+uint32_t paramsHash(const RoverParams& p);
+
 } // namespace rover

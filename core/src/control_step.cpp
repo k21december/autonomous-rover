@@ -1,6 +1,7 @@
 #include "rover/control_step.h"
 
 #include <cmath>
+#include <cstring>
 
 namespace rover {
 namespace {
@@ -47,6 +48,15 @@ void mixWheels(float fwd, float turn, float vbat, const RoverParams& p, float du
     duty[RL] = left;
     duty[FR] = right;
     duty[RR] = right;
+}
+
+uint32_t paramsHash(const RoverParams& p) {
+    static_assert(sizeof(RoverParams) % sizeof(float) == 0, "RoverParams must be all floats");
+    unsigned char bytes[sizeof p];
+    std::memcpy(bytes, &p, sizeof p);
+    uint32_t h = 2166136261u;
+    for (unsigned char b : bytes) h = (h ^ b) * 16777619u;
+    return h;
 }
 
 MotorCommands controlStep(const RoverInputs& in, RoverState& st, const RoverParams& p) {
