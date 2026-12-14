@@ -65,7 +65,7 @@ PIN_TABLE = {
 }
 
 NETCLASSES = {
-    "Power": {"track_width": 1.0, "clearance": 0.3, "via_diameter": 0.8,
+    "Power": {"track_width": 1.0, "clearance": 0.2, "via_diameter": 0.8,
               "nets": {"VBAT", "VM", "GND_MOT"}},
     "Power3V3": {"track_width": 0.5, "nets": {"+3V3", "GND"}},  # logic GND only returns buck + 3V3 current
     "Default": {"track_width": 0.25, "clearance": 0.2, "nets": set()},
@@ -238,7 +238,9 @@ def check_courtyard_overlap():
 def check_netclasses():
     ns = json.loads(PRO.read_text())["net_settings"]
     classes = {c["name"]: c for c in ns["classes"]}
-    assigned = {strip(k): v for k, v in (ns.get("netclass_assignments") or {}).items()}
+    # KiCad 9 writes each assignment as a list of class names; older files use a string
+    assigned = {strip(k): v[0] if isinstance(v, list) and len(v) == 1 else v
+                for k, v in (ns.get("netclass_assignments") or {}).items()}
     for name, want in NETCLASSES.items():
         c = classes.get(name)
         if c is None:

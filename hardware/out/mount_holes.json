@@ -1,0 +1,35 @@
+{
+  "units": "mm",
+  "origin": "board lower-left corner, +x right, +y up",
+  "board": {
+    "width": 80.0,
+    "height": 60.0,
+    "thickness": 1.6
+  },
+  "holes": [
+    {
+      "ref": "H1",
+      "x": 4.0,
+      "y": 56.0,
+      "drill": 3.2
+    },
+    {
+      "ref": "H2",
+      "x": 76.0,
+      "y": 56.0,
+      "drill": 3.2
+    },
+    {
+      "ref": "H3",
+      "x": 4.0,
+      "y": 4.0,
+      "drill": 3.2
+    },
+    {
+      "ref": "H4",
+      "x": 76.0,
+      "y": 4.0,
+      "drill": 3.2
+    }
+  ]
+}

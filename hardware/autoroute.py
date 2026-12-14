@@ -70,13 +70,23 @@ for p in board.FindFootprintByReference("U1").Pads():
 
 if not pcbnew.ExportSpecctraDSN(board, DSN):
     sys.exit("DSN export failed")
+# Guard: phase 3's net classes were once incomplete JSON that KiCad silently ignored, and
+# everything routed at 0.25 mm. Check the widths the router will actually see.
+import re
+dsn = open(DSN).read()
+for cls, um in (("Power", 1000), ("Power3V3", 500), ("Motor", 500)):
+    m = re.search(r"\(class %s .*?\(width (\d+)\)" % cls, dsn, re.S)
+    if not m or int(m.group(1)) != um:
+        sys.exit(f"net class {cls} is not {um} um in the DSN; fix rover.kicad_pro first")
 if os.path.exists(SES):
     os.remove(SES)
-# The DSN carries widths and clearances but not KiCad's 0.5 mm copper-to-edge rule, and
-# Freerouting's default neck-down would thin tracks near pads. Pass both explicitly.
+# The DSN carries widths and clearances but not KiCad's 0.5 mm copper-to-edge rule, so pass
+# it. Neck-down stays on: 1.0 mm power tracks cannot enter the TB6612's 0.4 mm SSOP pads
+# otherwise. The neck is floored at 0.25 mm (the signal width) and is only pad-length long.
 subprocess.run([JAVA, "-jar", JAR, "-de", DSN, "-do", SES, "-mp", passes,
                 "--gui.enabled=false",
-                "--router.automatic_neckdown=false",
+                "--router.automatic_neckdown=true",
+                "--router.neck_width_um=250",
                 "--router.copper_to_edge_clearance_um=510",
                 "--router.autorouter.stagnation_pass_limit=" + stagnation], check=True)
 if not os.path.exists(SES):
