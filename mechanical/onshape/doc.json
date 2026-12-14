@@ -1,0 +1,16 @@
+{
+ "did": "811b6ce9d2d7bb8eeae0d3f5",
+ "wid": "180f2dcb37aaf1f55b780c7f",
+ "ps": "cb30a81581763758e3f047f7",
+ "fs": "779946bf6710accec7a6a3f2",
+ "F": {
+  "roverDeck": "FdoBqa0MDqn3B3V_0",
+  "roverMotorMounts": "Fv7GytQyUEeejEJ_1",
+  "roverBatteryBay": "F5Ue9JafXJuHvAB_2",
+  "roverSonarBrackets": "FX9ryRVum4dY2R5_3",
+  "roverPcbStandoffs": "Fsfy87NlEbN35TY_4",
+  "roverImuPad": "FcyVK9u5V321vpg_5",
+  "roverWiringSlots": "FVVd3etMIUZbnIa_6",
+  "roverReference": "FVVnwH3neq5NtuL_6"
+ }
+}

@@ -1,0 +1,1253 @@
+{
+ "generated_utc": "2026-12-14T16:50:14Z",
+ "document": {
+  "did": "811b6ce9d2d7bb8eeae0d3f5",
+  "wid": "180f2dcb37aaf1f55b780c7f",
+  "ps": "cb30a81581763758e3f047f7",
+  "fs": "779946bf6710accec7a6a3f2",
+  "url": "https://cad.onshape.com/documents/811b6ce9d2d7bb8eeae0d3f5/w/180f2dcb37aaf1f55b780c7f/e/cb30a81581763758e3f047f7"
+ },
+ "mount_holes_sha256": "ada056e8b23e7d6af5fe2c043e5a65b181898fc32dd6f4f65c5a00a403afc24f",
+ "frame": "X forward, Y left, Z up; origin = deck centre in plan, Z = 0 on the deck underside; mm",
+ "features": [
+  {
+   "name": "#gb_l",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#gb_h",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#gb_t",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#can_h",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#can_t",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#motor_len",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#shaft_out",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#ear_l",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#shaft_holes",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#hole_pitch",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#motor_hole",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#shaft_len",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#wheel_d",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#wheel_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#hub_gap",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#wheelbase",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#track",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#motor_drop",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#deck_l",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#deck_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#deck_t",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#mount_t",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#mount_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#mount_below",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#bat_l",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#bat_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#bat_h",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#bat_x",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#bay_gap",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#bay_wall",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#bay_h",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#strap_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#strap_t",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#strap_dx",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_h",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_depth",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_pcb",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_td",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_pitch",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_hole_x",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_hole_z",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_hole",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_spacer",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_angle",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr_z",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr0_x",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr1_x",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#sr1_y",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#plate_t",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#plate_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#plate_h",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#foot_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#foot_d",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#beam_half",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#beam_len",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#pcb_cx",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#pcb_cy",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#so_h",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#so_d",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#so_hole",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#pcb_comp_h",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#antenna",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#imu_x",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#imu_l",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#imu_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#imu_t",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#imu_hole_dx",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#imu_hole_y",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#imu_hole",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#wire_y",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#wire_l",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#wire_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#lead_x",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#lead_l",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#lead_w",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#min_clear",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#pcb_bw",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#pcb_bh",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#pcb_t",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "#pcb_holes",
+   "type": "assignVariable",
+   "status": "OK"
+  },
+  {
+   "name": "Deck plate",
+   "type": "roverDeck",
+   "status": "OK"
+  },
+  {
+   "name": "Motor mounts x4",
+   "type": "roverMotorMounts",
+   "status": "OK"
+  },
+  {
+   "name": "Battery bay walls + strap slots",
+   "type": "roverBatteryBay",
+   "status": "OK"
+  },
+  {
+   "name": "Sonar brackets -30/0/+30 deg",
+   "type": "roverSonarBrackets",
+   "status": "OK"
+  },
+  {
+   "name": "PCB standoffs (mount_holes.json)",
+   "type": "roverPcbStandoffs",
+   "status": "OK"
+  },
+  {
+   "name": "MPU-6050 pad",
+   "type": "roverImuPad",
+   "status": "OK"
+  },
+  {
+   "name": "Wiring slots",
+   "type": "roverWiringSlots",
+   "status": "OK"
+  },
+  {
+   "name": "Reference parts (wheels, motors, battery, PCB, sonars)",
+   "type": "roverReference",
+   "status": "OK"
+  }
+ ],
+ "variables": {
+  "gb_l": "37.0 mm",
+  "gb_h": "22.44 mm",
+  "gb_t": "18.6 mm",
+  "can_h": "22.4 mm",
+  "can_t": "19.0 mm",
+  "motor_len": "56.0 mm",
+  "shaft_out": "11.65 mm",
+  "ear_l": "4.8 mm",
+  "shaft_holes": "22.55 mm",
+  "hole_pitch": "17.6 mm",
+  "motor_hole": "3.2 mm",
+  "shaft_len": "9.0 mm",
+  "wheel_d": "65.0 mm",
+  "wheel_w": "18.0 mm",
+  "hub_gap": "4.5 mm",
+  "wheelbase": "130.0 mm",
+  "track": "130.0 mm",
+  "motor_drop": "3.0 mm",
+  "deck_l": "200.0 mm",
+  "deck_w": "104.0 mm",
+  "deck_t": "4.0 mm",
+  "mount_t": "3.0 mm",
+  "mount_w": "16.0 mm",
+  "mount_below": "6.0 mm",
+  "bat_l": "77.0 mm",
+  "bat_w": "41.0 mm",
+  "bat_h": "21.0 mm",
+  "bat_x": "-56.0 mm",
+  "bay_gap": "0.5 mm",
+  "bay_wall": "2.0 mm",
+  "bay_h": "15.0 mm",
+  "strap_w": "22.0 mm",
+  "strap_t": "3.0 mm",
+  "strap_dx": "30.0 mm",
+  "sr_w": "45.0 mm",
+  "sr_h": "20.0 mm",
+  "sr_depth": "15.0 mm",
+  "sr_pcb": "1.6 mm",
+  "sr_td": "16.0 mm",
+  "sr_pitch": "26.0 mm",
+  "sr_hole_x": "40.0 mm",
+  "sr_hole_z": "15.0 mm",
+  "sr_hole": "2.2 mm",
+  "sr_spacer": "3.0 mm",
+  "sr_angle": "30.0 deg",
+  "sr_z": "40.0 mm",
+  "sr0_x": "96.0 mm",
+  "sr1_x": "62.0 mm",
+  "sr1_y": "38.0 mm",
+  "plate_t": "3.0 mm",
+  "plate_w": "48.0 mm",
+  "plate_h": "26.0 mm",
+  "foot_w": "14.0 mm",
+  "foot_d": "13.0 mm",
+  "beam_half": "15.0 deg",
+  "beam_len": "300.0 mm",
+  "pcb_cx": "-60.0 mm",
+  "pcb_cy": "0.0 mm",
+  "so_h": "6.0 mm",
+  "so_d": "8.0 mm",
+  "so_hole": "4.0 mm",
+  "pcb_comp_h": "15.0 mm",
+  "antenna": "6.5 mm",
+  "imu_x": "0.0 mm",
+  "imu_l": "25.0 mm",
+  "imu_w": "20.0 mm",
+  "imu_t": "3.0 mm",
+  "imu_hole_dx": "15.2 mm",
+  "imu_hole_y": "5.7 mm",
+  "imu_hole": "2.5 mm",
+  "wire_y": "42.0 mm",
+  "wire_l": "12.0 mm",
+  "wire_w": "8.0 mm",
+  "lead_x": "-93.0 mm",
+  "lead_l": "4.0 mm",
+  "lead_w": "16.0 mm",
+  "min_clear": "2.0 mm",
+  "pcb_bw": "80.0 mm",
+  "pcb_bh": "60.0 mm",
+  "pcb_t": "1.6 mm",
+  "pcb_holes": "[[\"H1\", 4.0, 56.0], [\"H2\", 76.0, 56.0], [\"H3\", 4.0, 4.0], [\"H4\", 76.0, 4.0]]"
+ },
+ "part_studio_bbox_mm": {
+  "lowX": -100.0,
+  "lowY": -74.0,
+  "lowZ": -46.72,
+  "highX": 114.0,
+  "highY": 74.0,
+  "highZ": 53.0
+ },
+ "bodies": [
+  {
+   "max": [
+    100.0,
+    52.0,
+    4.0
+   ],
+   "min": [
+    -100.0,
+    -52.0,
+    0.0
+   ],
+   "name": "Deck",
+   "volume_mm3": 81120.0
+  },
+  {
+   "max": [
+    50.45,
+    32.9,
+    0.0
+   ],
+   "min": [
+    34.45,
+    29.9,
+    -29.02
+   ],
+   "name": "Motor mount FL",
+   "volume_mm3": 1344.7051
+  },
+  {
+   "max": [
+    50.45,
+    -29.9,
+    0.0
+   ],
+   "min": [
+    34.45,
+    -32.9,
+    -29.02
+   ],
+   "name": "Motor mount FR",
+   "volume_mm3": 1344.7051
+  },
+  {
+   "max": [
+    -34.45,
+    32.9,
+    0.0
+   ],
+   "min": [
+    -50.45,
+    29.9,
+    -29.02
+   ],
+   "name": "Motor mount RL",
+   "volume_mm3": 1344.7051
+  },
+  {
+   "max": [
+    -34.45,
+    -29.9,
+    0.0
+   ],
+   "min": [
+    -50.45,
+    -32.9,
+    -29.02
+   ],
+   "name": "Motor mount RR",
+   "volume_mm3": 1344.7051
+  },
+  {
+   "max": [
+    -15.0,
+    23.0,
+    0.0
+   ],
+   "min": [
+    -97.0,
+    -23.0,
+    -15.0
+   ],
+   "name": "Battery bay",
+   "volume_mm3": 7440.0
+  },
+  {
+   "max": [
+    74.0,
+    58.7846,
+    53.0
+   ],
+   "min": [
+    47.2417,
+    15.7154,
+    4.0
+   ],
+   "name": "Sonar bracket left",
+   "volume_mm3": 8024.3841
+  },
+  {
+   "max": [
+    96.0,
+    24.0,
+    53.0
+   ],
+   "min": [
+    83.0,
+    -24.0,
+    4.0
+   ],
+   "name": "Sonar bracket front",
+   "volume_mm3": 8024.3841
+  },
+  {
+   "max": [
+    74.0,
+    -15.7154,
+    53.0
+   ],
+   "min": [
+    47.2417,
+    -58.7846,
+    4.0
+   ],
+   "name": "Sonar bracket right",
+   "volume_mm3": 8024.3841
+  },
+  {
+   "max": [
+    -30.0,
+    40.0,
+    10.0
+   ],
+   "min": [
+    -38.0,
+    32.0,
+    4.0
+   ],
+   "name": "PCB standoff H1",
+   "volume_mm3": 238.761
+  },
+  {
+   "max": [
+    -30.0,
+    -32.0,
+    10.0
+   ],
+   "min": [
+    -38.0,
+    -40.0,
+    4.0
+   ],
+   "name": "PCB standoff H2",
+   "volume_mm3": 238.761
+  },
+  {
+   "max": [
+    -82.0,
+    40.0,
+    10.0
+   ],
+   "min": [
+    -90.0,
+    32.0,
+    4.0
+   ],
+   "name": "PCB standoff H3",
+   "volume_mm3": 238.761
+  },
+  {
+   "max": [
+    -82.0,
+    -32.0,
+    10.0
+   ],
+   "min": [
+    -90.0,
+    -40.0,
+    4.0
+   ],
+   "name": "PCB standoff H4",
+   "volume_mm3": 238.761
+  },
+  {
+   "max": [
+    12.5,
+    10.0,
+    7.0
+   ],
+   "min": [
+    -12.5,
+    -10.0,
+    4.0
+   ],
+   "name": "IMU pad",
+   "volume_mm3": 1475.4563
+  },
+  {
+   "max": [
+    97.5,
+    74.0,
+    18.28
+   ],
+   "min": [
+    32.5,
+    56.0,
+    -46.72
+   ],
+   "name": "REF wheel FL",
+   "volume_mm3": 59729.5303
+  },
+  {
+   "max": [
+    81.45,
+    51.7,
+    -3.0
+   ],
+   "min": [
+    9.0,
+    32.7,
+    -25.44
+   ],
+   "name": "REF motor FL",
+   "volume_mm3": 30491.2912
+  },
+  {
+   "max": [
+    97.5,
+    -56.0,
+    18.28
+   ],
+   "min": [
+    32.5,
+    -74.0,
+    -46.72
+   ],
+   "name": "REF wheel FR",
+   "volume_mm3": 59729.5303
+  },
+  {
+   "max": [
+    81.45,
+    -32.7,
+    -3.0
+   ],
+   "min": [
+    9.0,
+    -51.7,
+    -25.44
+   ],
+   "name": "REF motor FR",
+   "volume_mm3": 30491.2912
+  },
+  {
+   "max": [
+    -32.5,
+    74.0,
+    18.28
+   ],
+   "min": [
+    -97.5,
+    56.0,
+    -46.72
+   ],
+   "name": "REF wheel RL",
+   "volume_mm3": 59729.5303
+  },
+  {
+   "max": [
+    -9.0,
+    51.7,
+    -3.0
+   ],
+   "min": [
+    -81.45,
+    32.7,
+    -25.44
+   ],
+   "name": "REF motor RL",
+   "volume_mm3": 30491.2912
+  },
+  {
+   "max": [
+    -32.5,
+    -56.0,
+    18.28
+   ],
+   "min": [
+    -97.5,
+    -74.0,
+    -46.72
+   ],
+   "name": "REF wheel RR",
+   "volume_mm3": 59729.5303
+  },
+  {
+   "max": [
+    -9.0,
+    -32.7,
+    -3.0
+   ],
+   "min": [
+    -81.45,
+    -51.7,
+    -25.44
+   ],
+   "name": "REF motor RR",
+   "volume_mm3": 30491.2912
+  },
+  {
+   "max": [
+    -17.5,
+    20.5,
+    0.0
+   ],
+   "min": [
+    -94.5,
+    -20.5,
+    -21.0
+   ],
+   "name": "REF battery 2x18650",
+   "volume_mm3": 66297.0
+  },
+  {
+   "max": [
+    -23.5,
+    40.0,
+    26.6
+   ],
+   "min": [
+    -90.0,
+    -40.0,
+    10.0
+   ],
+   "name": "REF PCB envelope",
+   "volume_mm3": 88312.0
+  },
+  {
+   "max": [
+    88.0885,
+    65.1865,
+    50.0
+   ],
+   "min": [
+    53.3481,
+    20.0144,
+    30.0
+   ],
+   "name": "REF sonar left",
+   "volume_mm3": 6828.4597
+  },
+  {
+   "max": [
+    114.0,
+    22.5,
+    50.0
+   ],
+   "min": [
+    99.0,
+    -22.5,
+    30.0
+   ],
+   "name": "REF sonar front",
+   "volume_mm3": 6828.4597
+  },
+  {
+   "max": [
+    88.0885,
+    -20.0144,
+    50.0
+   ],
+   "min": [
+    53.3481,
+    -65.1865,
+    30.0
+   ],
+   "name": "REF sonar right",
+   "volume_mm3": 6828.4597
+  }
+ ],
+ "standoffs": [
+  {
+   "ref": "H1",
+   "built_xy": [
+    -34.0,
+    36.0
+   ],
+   "top_z": 10.0,
+   "axis_vertical": true
+  },
+  {
+   "ref": "H2",
+   "built_xy": [
+    -34.0,
+    -36.0
+   ],
+   "top_z": 10.0,
+   "axis_vertical": true
+  },
+  {
+   "ref": "H3",
+   "built_xy": [
+    -86.0,
+    36.0
+   ],
+   "top_z": 10.0,
+   "axis_vertical": true
+  },
+  {
+   "ref": "H4",
+   "built_xy": [
+    -86.0,
+    -36.0
+   ],
+   "top_z": 10.0,
+   "axis_vertical": true
+  }
+ ],
+ "transducers": [
+  {
+   "axis": [
+    0.866,
+    0.5,
+    0.0
+   ],
+   "face": [
+    84.0885,
+    35.7417,
+    40.0
+   ],
+   "module": "REF sonar left"
+  },
+  {
+   "axis": [
+    0.866,
+    0.5,
+    0.0
+   ],
+   "face": [
+    71.0885,
+    58.2583,
+    40.0
+   ],
+   "module": "REF sonar left"
+  },
+  {
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "face": [
+    114.0,
+    -13.0,
+    40.0
+   ],
+   "module": "REF sonar front"
+  },
+  {
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "face": [
+    114.0,
+    13.0,
+    40.0
+   ],
+   "module": "REF sonar front"
+  },
+  {
+   "axis": [
+    0.866,
+    -0.5,
+    0.0
+   ],
+   "face": [
+    71.0885,
+    -58.2583,
+    40.0
+   ],
+   "module": "REF sonar right"
+  },
+  {
+   "axis": [
+    0.866,
+    -0.5,
+    0.0
+   ],
+   "face": [
+    84.0885,
+    -35.7417,
+    40.0
+   ],
+   "module": "REF sonar right"
+  }
+ ],
+ "beam_cones": [
+  {
+   "module": "REF sonar left",
+   "face_mm": [
+    84.0885,
+    35.7417,
+    40.0
+   ],
+   "axis": [
+    0.866,
+    0.5,
+    0.0
+   ],
+   "min_to_wheels_mm": 21.3997,
+   "nearest_wheel": "REF wheel FL",
+   "min_to_chassis_and_parts_mm": 5.9207,
+   "nearest_other": "Sonar bracket front",
+   "end_radius_mm": 88.3848
+  },
+  {
+   "module": "REF sonar left",
+   "face_mm": [
+    71.0885,
+    58.2583,
+    40.0
+   ],
+   "axis": [
+    0.866,
+    0.5,
+    0.0
+   ],
+   "min_to_wheels_mm": 13.3342,
+   "nearest_wheel": "REF wheel FL",
+   "min_to_chassis_and_parts_mm": 18.0,
+   "nearest_other": "Sonar bracket left",
+   "end_radius_mm": 88.3848
+  },
+  {
+   "module": "REF sonar front",
+   "face_mm": [
+    114.0,
+    -13.0,
+    40.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "min_to_wheels_mm": 52.1096,
+   "nearest_wheel": "REF wheel FR",
+   "min_to_chassis_and_parts_mm": 18.0,
+   "nearest_other": "Sonar bracket front",
+   "end_radius_mm": 88.3848
+  },
+  {
+   "module": "REF sonar front",
+   "face_mm": [
+    114.0,
+    13.0,
+    40.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "min_to_wheels_mm": 52.1096,
+   "nearest_wheel": "REF wheel FL",
+   "min_to_chassis_and_parts_mm": 18.0,
+   "nearest_other": "Sonar bracket front",
+   "end_radius_mm": 88.3848
+  },
+  {
+   "module": "REF sonar right",
+   "face_mm": [
+    71.0885,
+    -58.2583,
+    40.0
+   ],
+   "axis": [
+    0.866,
+    -0.5,
+    0.0
+   ],
+   "min_to_wheels_mm": 13.3342,
+   "nearest_wheel": "REF wheel FR",
+   "min_to_chassis_and_parts_mm": 18.0,
+   "nearest_other": "Sonar bracket right",
+   "end_radius_mm": 88.3848
+  },
+  {
+   "module": "REF sonar right",
+   "face_mm": [
+    84.0885,
+    -35.7417,
+    40.0
+   ],
+   "axis": [
+    0.866,
+    -0.5,
+    0.0
+   ],
+   "min_to_wheels_mm": 21.3997,
+   "nearest_wheel": "REF wheel FR",
+   "min_to_chassis_and_parts_mm": 5.9207,
+   "nearest_other": "Sonar bracket front",
+   "end_radius_mm": 88.3848
+  }
+ ],
+ "clearances": {
+  "wheel_to_deck": {
+   "min_mm": 4.0,
+   "pair": [
+    "Deck",
+    "REF wheel FL"
+   ]
+  },
+  "wheel_to_battery_bay": {
+   "min_mm": 33.0,
+   "pair": [
+    "Battery bay",
+    "REF wheel RL"
+   ]
+  },
+  "wheel_to_any_printed_part": {
+   "min_mm": 4.0,
+   "pair": [
+    "Deck",
+    "REF wheel FL"
+   ]
+  },
+  "wheel_to_sonar_bracket": {
+   "min_mm": 10.6838,
+   "pair": [
+    "Sonar bracket right",
+    "REF wheel FR"
+   ]
+  },
+  "pcb_to_sonar_brackets": {
+   "min_mm": 70.7417,
+   "pair": [
+    "Sonar bracket left",
+    "REF PCB envelope"
+   ]
+  },
+  "pcb_to_battery_bay": {
+   "min_mm": 10.0,
+   "pair": [
+    "Battery bay",
+    "REF PCB envelope"
+   ]
+  },
+  "pcb_to_imu_pad": {
+   "min_mm": 11.4018,
+   "pair": [
+    "IMU pad",
+    "REF PCB envelope"
+   ]
+  },
+  "motor_to_battery_bay": {
+   "min_mm": 9.7,
+   "pair": [
+    "Battery bay",
+    "REF motor RL"
+   ]
+  },
+  "sonar_to_sonar": {
+   "min_mm": 12.6064,
+   "pair": [
+    "REF sonar left",
+    "REF sonar front"
+   ]
+  },
+  "all_pairs_not_designed_to_touch": {
+   "min_mm": 3.0,
+   "pair": [
+    "Deck",
+    "REF motor FL"
+   ]
+  },
+  "beam_cone_to_wheels": {
+   "min_mm": 13.3342,
+   "pair": [
+    "REF sonar right",
+    "REF wheel FR"
+   ]
+  },
+  "beam_cone_to_chassis_and_parts": {
+   "min_mm": 5.9207,
+   "pair": [
+    "REF sonar left",
+    "Sonar bracket front"
+   ]
+  }
+ },
+ "min_clear_mm": 2.0,
+ "ground_clearance_mm": 17.7,
+ "lowest_part": "Motor mount FL",
+ "overall_mm": {
+  "length": 214.0,
+  "width": 148.0,
+  "height_above_ground": 99.72
+ },
+ "pairs_measured": 351
+}
