@@ -1,7 +1,7 @@
 {
   "tool": "rover_sim --bench",
-  "git_commit": "cd0ceb9",
-  "git_dirty": true,
+  "git_commit": "6e29dd0",
+  "git_dirty": false,
   "seeds": [1, 20],
   "params_fnv": "9afce0b3",
   "params": {"v_nominal": 7.4, "vbat_min": 5.5, "max_duty": 0.7, "calib_time": 0.5, "v_per_duty": 0.85, "fwd_cruise": 0.55, "fwd_min_frac": 0.35, "d_slow": 0.8, "d_stop": 0.3, "k_lat": 2, "psi_max": 0.7, "kp_head": 0.45, "kd_head": 0.04, "turn_max": 0.4, "d_side": 0.3, "k_side": 2, "d_avoid_enter": 0.35, "d_avoid_exit": 0.65, "d_side_enter": 0.18, "d_front_clear": 0.6, "scan_lead": 0.6, "avoid_margin": 0.15, "avoid_heading_max": 1.1, "fwd_avoid": 0.3, "pivot_err": 0.5, "d_clear": 0.2, "d_commit": 0.5, "avoid_min_time": 0.4, "avoid_max_time": 2.5, "cruise_min_time": 0.2, "d_backup": 0.15, "fwd_backup": -0.35, "backup_time": 0.6, "d_backup_clear": 1, "backup_max_time": 2, "d_trigger": 0.4},
