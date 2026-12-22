@@ -19,6 +19,7 @@ struct RunConfig {
     double kick_t0 = -1.0, kick_t1 = -1.0, kick_rate = 0.0;
     // Test hook: at popup_t a 0.1 x 0.4 m box appears popup_dist ahead of the front sonar.
     double popup_t = -1.0, popup_dist = 0.6;
+    bool lidar = true; // false: lidar_m 0, lidar_fresh false, run bit-identical to v1
 };
 
 struct TrajPoint { double t; Pose pose; };

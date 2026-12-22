@@ -101,7 +101,7 @@ struct Agg {
 
 } // namespace
 
-int runBench(const rover::RoverParams& params, const std::string& json_path, bool assert_thresholds) {
+int runBench(const rover::RoverParams& params, const std::string& json_path, bool assert_thresholds, bool lidar) {
     std::vector<Agg> per_map(kMaps);
     Agg all;
     std::string runs_json[kMaps], names[kMaps], files[kMaps], hashes[kMaps];
@@ -122,6 +122,7 @@ int runBench(const rover::RoverParams& params, const std::string& json_path, boo
             RunConfig cfg;
             cfg.seed = seed;
             cfg.params = params;
+            cfg.lidar = lidar;
             const Metrics m = runSim(map, cfg).metrics;
             per_map[mi].add(m);
             all.add(m);
@@ -166,6 +167,7 @@ int runBench(const rover::RoverParams& params, const std::string& json_path, boo
         }
         std::fprintf(o, "{\n  \"tool\": \"rover_sim --bench\",\n  \"git_commit\": \"%s\",\n  \"git_dirty\": %s,\n",
                      commit.c_str(), dirty ? "true" : "false");
+        std::fprintf(o, "  \"lidar\": %s,\n", lidar ? "true" : "false");
         std::fprintf(o, "  \"seeds\": [1, %d],\n  \"params_fnv\": \"%08x\",\n  \"params\": {", kSeeds,
                      rover::paramsHash(params));
         writeParams(o, params);

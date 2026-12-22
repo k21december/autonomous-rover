@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "rover/control_step.h"
 #include "run.h"
@@ -193,9 +195,10 @@ static void testMap00() {
 }
 
 static void testPopupReaction() {
-    // A box appears 0.6 m ahead during straight cruise on the empty map. The front sonar is read
-    // every 3rd tick (60 ms) and its echo lands one tick after the ping, so the response must come
-    // 20..80 ms later; 100 ms leaves room for one noisy reading. Sweep one full round-robin cycle.
+    // A box appears 0.6 m ahead during straight cruise on the empty map. v2: the lidar (100 Hz, the
+    // larger of the ~2 frames per 20 ms tick) sees it first, so the response comes in the first or
+    // second tick after the box appears: 10..40 ms. (v1 sonar-only window was 20..100 ms; changed
+    // with Krishaan's approval, Dec 22, because the lidar changed this timing on purpose.)
     const sim::Map m = loadOrDie("map00");
     double lo = 1.0, hi = 0.0;
     for (int i = 0; i < 12; ++i) {
@@ -206,12 +209,12 @@ static void testPopupReaction() {
         CHECK(!r.reactions.empty() && r.already == 0);
         if (r.reactions.empty()) continue;
         const double rx = r.reactions.front();
-        CHECK(rx >= 0.020 && rx <= 0.100);
+        CHECK(rx >= 0.010 && rx <= 0.040);
         lo = std::min(lo, rx);
         hi = std::max(hi, rx);
     }
-    CHECK(hi - lo >= 0.040); // the sonar phase really varies across the sweep
-    std::printf("pop-up reaction %.0f..%.0f ms over one sonar cycle\n", 1e3 * lo, 1e3 * hi);
+    CHECK(hi - lo >= 0.010); // the lidar/tick phase really varies across the 55 ms sweep
+    std::printf("pop-up reaction %.0f..%.0f ms over the 55 ms sweep\n", 1e3 * lo, 1e3 * hi);
 }
 
 static void testMapsLoad() {
@@ -226,7 +229,144 @@ static void testMapsLoad() {
     }
 }
 
+static void testLidarModel() {
+    sim::LidarModel L;
+    const sim::SonarMount& at = sim::kLidarMount;
+    // Under 0.2 m the real sensor is unreliable: report 0, like the firmware HAL.
+    sim::Map touch;
+    touch.boxes = {{0.25, -0.1, 0.4, 0.1}}; // 0.15 m from the lidar
+    std::mt19937 rng(5);
+    CHECK(L.measure(touch, sim::Pose{}, at, rng) == 0.0);
+    // Box straight ahead at 1.0 m: within 4 sigma of the truth.
+    sim::Map ahead;
+    ahead.boxes = {{1.1, -0.1, 1.3, 0.1}};
+    CHECK(std::fabs(L.trueRange(ahead, sim::Pose{}, at) - 1.0) < 1e-9);
+    CHECK(std::fabs(L.measure(ahead, sim::Pose{}, at, rng) - 1.0) < 4 * 0.03);
+    // Box ~6 deg off-axis: outside the 2 deg beam (lidar sees the far wall), inside the sonar cone.
+    sim::Map off;
+    off.boxes = {{1.1, 0.08, 1.3, 0.16}}; // atan(0.08/1.0) = 4.6 deg to its near edge
+    CHECK(L.trueRange(off, sim::Pose{}, at) > 3.0);
+    CHECK(sim::SonarModel{}.trueRange(off, sim::Pose{}, sim::kSonarMounts[1], false) < 1.05);
+    // Noise std at 1 m is the 3 cm floor; reads stay in [r_min, r_max].
+    double sum = 0, sum2 = 0;
+    const int n = 20000;
+    for (int i = 0; i < n; ++i) {
+        const double r = L.measure(ahead, sim::Pose{}, at, rng);
+        CHECK(r >= L.r_min && r <= L.r_max);
+        sum += r;
+        sum2 += r * r;
+    }
+    const double mean = sum / n, sd = std::sqrt(sum2 / n - mean * mean);
+    CHECK(std::fabs(mean - 1.0) < 0.002);
+    CHECK(std::fabs(sd - 0.03) < 0.002);
+}
+
+// Runs map05 seed 4 with a record and returns the lidar_fresh column (empty if missing).
+static std::vector<int> lidarFreshColumn(bool lidar, sim::RunResult* out) {
+    const sim::Map m = loadOrDie("map05");
+    sim::RunConfig cfg;
+    cfg.seed = 4;
+    cfg.lidar = lidar;
+    cfg.record = std::tmpfile();
+    std::vector<int> fresh;
+    if (!cfg.record) return fresh;
+    sim::writeRecordHeader(cfg.record, m.name, cfg.seed, cfg.params);
+    *out = sim::runSim(m, cfg);
+    std::rewind(cfg.record);
+    char line[1024];
+    int col = -1;
+    while (std::fgets(line, sizeof line, cfg.record)) {
+        if (line[0] == '#') continue;
+        std::vector<std::string> c;
+        std::string cell;
+        for (const char* q = line; *q && *q != '\n'; ++q) {
+            if (*q == ',') { c.push_back(cell); cell.clear(); } else cell += *q;
+        }
+        c.push_back(cell);
+        if (col < 0) { // column-name line
+            col = static_cast<int>(std::find(c.begin(), c.end(), "lidar_fresh") - c.begin());
+            if (col == static_cast<int>(c.size())) break;
+            continue;
+        }
+        fresh.push_back(c.at(col) == "1");
+    }
+    std::fclose(cfg.record);
+    return fresh;
+}
+
+static void testLidarInRun() {
+    sim::RunResult on, off;
+    const std::vector<int> f_on = lidarFreshColumn(true, &on), f_off = lidarFreshColumn(false, &off);
+    CHECK(!f_on.empty() && f_on.size() == on.traj.size());
+    // 100 Hz frames, 50 Hz ticks: two frames per tick, so every tick after the first is fresh.
+    CHECK(!f_on.empty() && f_on[0] == 0);
+    long fresh = 0;
+    for (int x : f_on) fresh += x;
+    CHECK(fresh == static_cast<long>(f_on.size()) - 1);
+    // Lidar off: never fresh.
+    CHECK(!f_off.empty() && std::count(f_off.begin(), f_off.end(), 1) == 0);
+    // The lidar has its own RNG, so the sonar/plant stream is untouched: the two runs agree exactly
+    // until the controller first acts on the lidar, i.e. at least through calibration (robot still).
+    // Full v1 equivalence of lidar-off is checked against results/bench_v1.json (bench_v1_reproduces).
+    bool same = on.traj.size() > 25 && off.traj.size() > 25;
+    for (size_t i = 0; same && i < 25; ++i)
+        same = on.traj[i].pose.x == off.traj[i].pose.x && on.traj[i].pose.th == off.traj[i].pose.th;
+    CHECK(same);
+    // Determinism with the lidar on.
+    sim::RunResult again;
+    CHECK(lidarFreshColumn(true, &again) == f_on);
+    CHECK(again.traj.size() == on.traj.size() && again.traj.back().pose.y == on.traj.back().pose.y);
+}
+
+// controlStep: front = min(sonar, lidar) only for a fresh lidar frame inside 0.2-8 m.
+static void testLidarFront() {
+    RoverParams p;
+    auto run = [&](float lidar_m, bool fresh) {
+        RoverState st{};
+        MotorCommands out{};
+        for (int k = 0; k < 40; ++k) { // past calibration, sonar front reads 2 m
+            RoverInputs in = inputs(2.0f, 2.0f, 2.0f, k % 3);
+            in.lidar_m = lidar_m;
+            in.lidar_fresh = fresh;
+            out = controlStep(in, st, p);
+        }
+        return out.dbg;
+    };
+    const RoverDebug clear = run(0.0f, false);
+    CHECK(clear.mode == Mode::CRUISE && clear.fwd == p.fwd_cruise);
+    CHECK(run(0.30f, true).mode == Mode::AVOID_LEFT || run(0.30f, true).mode == Mode::AVOID_RIGHT); // lidar alone triggers AVOID
+    CHECK(run(0.60f, true).fwd < p.fwd_cruise);                       // and slows the cruise
+    CHECK(run(0.30f, false).mode == Mode::CRUISE);                    // stale frame ignored
+    CHECK(run(0.0f, true).mode == Mode::CRUISE);                      // unreliable frame (0) ignored
+    CHECK(run(0.15f, true).mode == Mode::CRUISE);                     // under the 0.2 m minimum ignored
+    CHECK(run(NAN, true).mode == Mode::CRUISE);
+    CHECK(run(5.0f, true).fwd == p.fwd_cruise);                       // farther than sonar: sonar wins
+}
+
+// AVOID timeout: with sonar and lidar both reading clear ahead (and not at the turn limit) the rover
+// resumes CRUISE instead of reversing blind; with the sonar alone it still backs up (v1 behaviour).
+static void testAvoidTimeoutConfirmed() {
+    RoverParams p;
+    auto leaveAvoid = [&](bool lidar_after) {
+        RoverState st{};
+        for (int k = 0; k < 400; ++k) { // side sonars at 0.4 m keep the obstacle side "not clear"
+            RoverInputs in = inputs(0.4f, 2.0f, 0.4f, k % 3);
+            in.lidar_m = k == 40 ? 0.30f : 1.0f;      // one close frame at k = 40 starts AVOID
+            in.lidar_fresh = k <= 40 || lidar_after;
+            const Mode m = controlStep(in, st, p).dbg.mode;
+            if (k > 40 && m != Mode::AVOID_LEFT && m != Mode::AVOID_RIGHT) return std::make_pair(m, st.t);
+        }
+        return std::make_pair(Mode::CALIBRATE, 0.0f);
+    };
+    const auto with = leaveAvoid(true), without = leaveAvoid(false);
+    CHECK(with.first == Mode::CRUISE);
+    CHECK(without.first == Mode::BACKUP);
+    CHECK(with.second > 0.82f + p.avoid_max_time - 0.05f && std::fabs(with.second - without.second) < 1e-6f);
+}
+
 int main() {
+    testLidarFront();
+    testAvoidTimeoutConfirmed();
     testMixing();
     testCapAndBattery();
     testHysteresis();
@@ -238,6 +378,8 @@ int main() {
     testMap00();
     testMapsLoad();
     testPopupReaction();
+    testLidarModel();
+    testLidarInRun();
     std::printf("%s (%d failures)\n", g_fail ? "FAILED" : "all tests passed", g_fail);
     return g_fail ? 1 : 0;
 }

@@ -1,10 +1,6 @@
 #include "run.h"
 
-#include <cinttypes>
 #include <cmath>
-#include <cstring>
-#include <fstream>
-#include <sstream>
 
 namespace sim {
 namespace {
@@ -43,6 +39,15 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
     Map world = map;          // live world: map plus the pop-up box once it has appeared
     bool trigger_popup = false; // pop-up box existed when that sonar was fired (echo sees the world at the ping)
 
+    // Lidar has its own RNG so the main stream (sonar, gyro, slip) is unchanged from v1.
+    LidarModel lidar;
+    std::mt19937 lidar_rng(cfg.seed ^ 0x9E3779B9u);
+    const long lidar_every = std::lround(lidar.period / kPhysicsDt);   // physics steps per frame
+    const long lidar_phase = static_cast<long>(lidar_rng() % lidar_every); // per-run frame offset, 0..9 ms
+    float lidar_m = 0.0f;   // larger of the frames since the previous tick (0 = none valid)
+    bool lidar_new = false; // a frame arrived since the previous control tick
+    long n_phys = 0;
+
     RunResult res;
     Metrics& m = res.metrics;
     m.d_slow = p.d_slow;
@@ -65,6 +70,10 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
         for (int j = 0; j < 3; ++j) in.range_m[j] = held_range[j];
         in.gyro_z = static_cast<float>(omega + gyro_bias + kGyroNoise * gauss(rng));
         in.vbat = static_cast<float>(vbat + kVbatNoise * gauss(rng));
+        in.lidar_m = lidar_m;
+        in.lidar_fresh = lidar_new;
+        lidar_new = false;
+        lidar_m = 0.0f;
 
         // ---- control: the shared firmware function ----
         const rover::MotorCommands out = rover::controlStep(in, st, p);
@@ -98,6 +107,13 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
                 const double x0 = pose.x + kSonarMounts[1].x + cfg.popup_dist;
                 world.boxes.push_back({x0, pose.y - 0.2, x0 + 0.1, pose.y + 0.2});
             }
+            // Frame measured at this instant; the 0.8 ms UART transfer is ignored (well under one tick).
+            if (cfg.lidar && ++n_phys % lidar_every == lidar_phase) { // n_phys counts physics steps
+                // Option A (Krishaan, Dec 22): keep the larger of the ~2 frames per tick, so one low
+                // noisy frame cannot trigger AVOID on its own. 0 (unreliable) never wins over a valid frame.
+                lidar_m = std::max(lidar_m, static_cast<float>(lidar.measure(world, pose, kLidarMount, lidar_rng)));
+                lidar_new = true;
+            }
             const double front = sonar.trueRange(world, pose, kSonarMounts[1], false);
             const double side = std::min(sonar.trueRange(world, pose, kSonarMounts[0], false),
                                          sonar.trueRange(world, pose, kSonarMounts[2], false));
@@ -112,76 +128,6 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
     }
     m.finish(t);
     return res;
-}
-
-void writeRecordHeader(std::FILE* f, const std::string& map, uint32_t seed, const rover::RoverParams& p) {
-    std::fprintf(f, "# rover_sim record v1 map=%s seed=%" PRIu32 " params_fnv=%08" PRIx32 "\n", map.c_str(), seed,
-                 rover::paramsHash(p));
-    std::fprintf(f, "k,dt,range_l,range_f,range_r,fresh_l,fresh_f,fresh_r,gyro_z,vbat,"
-                    "duty_fl,duty_rl,duty_fr,duty_rr,mode,heading,lateral,fwd,turn\n");
-}
-
-void writeRecordRow(std::FILE* f, long k, const rover::RoverInputs& in, const rover::MotorCommands& out) {
-    // %a = exact hex float: the text round-trips to the same bits
-    std::fprintf(f, "%ld,%a,%a,%a,%a,%d,%d,%d,%a,%a,%a,%a,%a,%a,%d,%a,%a,%a,%a\n", k, double(in.dt),
-                 double(in.range_m[0]), double(in.range_m[1]), double(in.range_m[2]), int(in.range_fresh[0]),
-                 int(in.range_fresh[1]), int(in.range_fresh[2]), double(in.gyro_z), double(in.vbat),
-                 double(out.duty[0]), double(out.duty[1]), double(out.duty[2]), double(out.duty[3]),
-                 int(out.dbg.mode), double(out.dbg.heading), double(out.dbg.lateral), double(out.dbg.fwd),
-                 double(out.dbg.turn));
-}
-
-namespace {
-bool sameBits(float a, float b) {
-    uint32_t x, y;
-    std::memcpy(&x, &a, 4);
-    std::memcpy(&y, &b, 4);
-    return x == y;
-}
-} // namespace
-
-ReplayResult replayFile(const std::string& path, const rover::RoverParams& p) {
-    ReplayResult r;
-    std::ifstream f(path);
-    if (!f) { r.error = "cannot open " + path; return r; }
-    std::string line;
-    // Skip anything before the header: a firmware serial capture starts with boot messages.
-    bool found = false;
-    while (!found && std::getline(f, line)) found = line.rfind("# rover_sim record v1", 0) == 0;
-    if (!found) { r.error = "not a rover_sim record (no '# rover_sim record v1' header)"; return r; }
-    const size_t hp = line.find("params_fnv=");
-    if (hp == std::string::npos) { r.error = "header has no params_fnv"; return r; }
-    const uint32_t want = static_cast<uint32_t>(std::stoul(line.substr(hp + 11), nullptr, 16));
-    if (want != rover::paramsHash(p)) { r.error = "RoverParams differ from the ones used to record"; return r; }
-    std::getline(f, line); // column names
-
-    rover::RoverState st{};
-    while (std::getline(f, line)) {
-        if (line.empty() || line[0] == '#') continue; // firmware notes such as "# FAILSAFE ..."
-        std::vector<std::string> c;
-        std::stringstream ss(line);
-        for (std::string cell; std::getline(ss, cell, ',');) c.push_back(cell);
-        if (c.size() != 19) { r.error = "row " + std::to_string(r.rows) + ": expected 19 columns"; return r; }
-        auto fl = [&](int i) { return std::strtof(c[i].c_str(), nullptr); };
-        rover::RoverInputs in{};
-        in.dt = fl(1);
-        for (int j = 0; j < 3; ++j) {
-            in.range_m[j] = fl(2 + j);
-            in.range_fresh[j] = c[5 + j] == "1";
-        }
-        in.gyro_z = fl(8);
-        in.vbat = fl(9);
-        const rover::MotorCommands out = rover::controlStep(in, st, p);
-        bool same = static_cast<int>(out.dbg.mode) == std::stoi(c[14]);
-        for (int i = 0; i < 4; ++i) same = same && sameBits(out.duty[i], fl(10 + i));
-        same = same && sameBits(out.dbg.heading, fl(15)) && sameBits(out.dbg.lateral, fl(16)) &&
-               sameBits(out.dbg.fwd, fl(17)) && sameBits(out.dbg.turn, fl(18));
-        if (!same && r.mismatches++ == 0) r.error = "first mismatch at row k=" + c[0];
-        ++r.rows;
-    }
-    r.ok = r.rows > 0 && r.mismatches == 0;
-    if (r.rows == 0) r.error = "no rows";
-    return r;
 }
 
 } // namespace sim
