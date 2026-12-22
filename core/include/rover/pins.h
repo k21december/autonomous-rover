@@ -32,13 +32,22 @@ constexpr int U2_BIN2 = U2_AIN2;
 // so the motors stay off while the ESP32 boots.
 constexpr int MOTOR_STBY = 23;
 
-// HC-SR04P ultrasonic sensors (3.3 V variant, so echo needs no level shifter)
-constexpr int SONAR_L_TRIG = 16;
-constexpr int SONAR_F_TRIG = 17;
-constexpr int SONAR_R_TRIG = 18;
-constexpr int SONAR_L_ECHO = 34; // input-only pins are fine for echo
-constexpr int SONAR_F_ECHO = 35;
-constexpr int SONAR_R_ECHO = 36; // SENSOR_VP
+// v2: the three HC-SR04P sonars hang off the iCE40 FPGA, which times the echoes.
+// That frees trig 16/17/18 and echo 34/35/36 for the FPGA link, the SD card and the lidar.
+
+// SPI2 (HSPI) to the FPGA, read-only (no MOSI). Owned by the control task.
+constexpr int FPGA_SCK = 16;
+constexpr int FPGA_CS = 19;   // falling edge is also the per-tick strobe that fires the next ping
+constexpr int FPGA_MISO = 36; // SENSOR_VP, input-only; ADC1 errata glitch, so never read during an ADC1 read
+
+// SPI3 (VSPI) to the microSD card. Owned by the logger task on core 0.
+constexpr int SD_SCK = 18;
+constexpr int SD_MOSI = 17;
+constexpr int SD_CS = 5;    // strapping pin, must be high at boot: idle-high CS + 10k pull-up does that
+constexpr int SD_MISO = 35; // input-only, external 10k pull-up (34-39 have no internal pulls)
+
+// TF-Luna lidar on UART2, receive only (factory default 115200 8N1, 100 Hz frames)
+constexpr int LIDAR_RX = 34;
 
 // MPU-6050 gyro on I2C
 constexpr int I2C_SDA = 21;
@@ -47,6 +56,6 @@ constexpr int I2C_SCL = 22;
 // Battery sense divider on ADC1 channel 3 (GPIO39, SENSOR_VN)
 constexpr int VBAT_SENSE = 39;
 
-// Spare: 5 (strapping-ish, boot log), 19
+// Spare: none. All 16 output-capable non-strapping pins plus 34/35/36/39 are used.
 
 } // namespace rover::pins

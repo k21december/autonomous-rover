@@ -13,6 +13,9 @@ Checks:
      expected ESP32 pin, and that net reaches the expected driver/header pin.
      The board pads carry the same nets as the schematic netlist.
   6. VBAT divider resistor values match kVbatDividerRatio in the firmware.
+
+--netlist-only runs only 5 (schematic side) and 6, so pins can be checked before
+the board is re-placed.
 """
 import json
 import re
@@ -53,12 +56,15 @@ PIN_TABLE = {
     "U2_BIN1": ("MOT_R_IN1", [("U3", "BIN1")]),
     "U2_BIN2": ("MOT_R_IN2", [("U3", "BIN2")]),
     "MOTOR_STBY": ("MOTOR_STBY", [("U2", "STBY"), ("U3", "STBY")]),
-    "SONAR_L_TRIG": ("SONAR_L_TRIG", [("J8", "2")]),
-    "SONAR_F_TRIG": ("SONAR_F_TRIG", [("J9", "2")]),
-    "SONAR_R_TRIG": ("SONAR_R_TRIG", [("J10", "2")]),
-    "SONAR_L_ECHO": ("SONAR_L_ECHO", [("J8", "3")]),
-    "SONAR_F_ECHO": ("SONAR_F_ECHO", [("J9", "3")]),
-    "SONAR_R_ECHO": ("SONAR_R_ECHO", [("J10", "3")]),
+    # v2: the sonars hang off the FPGA (fpga/check_pcf.py checks those nets)
+    "FPGA_SCK": ("FPGA_SCK", [("U5", "IOB_0a")]),
+    "FPGA_CS": ("FPGA_CS", [("U5", "IOB_2a")]),
+    "FPGA_MISO": ("FPGA_MISO", [("U5", "IOB_4a")]),
+    "SD_SCK": ("SD_SCK", [("J13", "CLK")]),
+    "SD_MOSI": ("SD_MOSI", [("J13", "CMD"), ("R15", "2")]),
+    "SD_CS": ("SD_CS", [("J13", "DAT3/CD"), ("R13", "2")]),
+    "SD_MISO": ("SD_MISO", [("J13", "DAT0"), ("R14", "2")]),
+    "LIDAR_RX": ("LIDAR_RX", [("J14", "2")]),
     "I2C_SDA": ("I2C_SDA", [("J11", "3")]),
     "I2C_SCL": ("I2C_SCL", [("J11", "4")]),
     "VBAT_SENSE": ("VBAT_SENSE", [("R2", "2"), ("R3", "1")]),
@@ -294,6 +300,9 @@ def check_pins(comps, pad_net, board):
             g = int(gpio.group(1)) if gpio else {"SENSOR_VP": 36, "SENSOR_VN": 39}.get(nm)
             if g not in want_gpios:
                 fail(f"U1 pin {num} ({nm}) is on {net} but that GPIO is not in pins.h")
+    if board is None:
+        print(f"pins.h constants checked: {len(pins)} (netlist only)")
+        return
     # board pads carry the schematic nets (PCB updated from schematic)
     fp = board.FindFootprintByReference("U1")
     for p in fp.Pads():
@@ -321,8 +330,12 @@ def check_divider(comps):
 
 
 def main() -> int:
-    board = pcbnew.LoadBoard(str(PCB))
     comps, pad_net = load_netlist()
+    if "--netlist-only" in sys.argv[1:]:
+        check_pins(comps, pad_net, None)
+        check_divider(comps)
+        return finish()
+    board = pcbnew.LoadBoard(str(PCB))
     rect = check_outline(board)
     check_holes(board, rect)
     check_inside(board, rect, set(comps))
@@ -330,6 +343,10 @@ def main() -> int:
     check_netclasses()
     check_pins(comps, pad_net, board)
     check_divider(comps)
+    return finish()
+
+
+def finish() -> int:
     if errors:
         print(f"\ncheck_layout: {len(errors)} problem(s)")
         return 1
