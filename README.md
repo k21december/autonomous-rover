@@ -293,6 +293,31 @@ Pairs measured: 351. Overall 214 x 148 mm, 99.7 mm tall, ground clearance 17.7 m
 
 The layout is a 200 x 104 x 4 mm deck. Four TT motors hang under it on 3 mm plates, cans facing inward. The 2x18650 holder sits in a walled bay under the rear deck with strap slots. The PCB rides on four 6 mm M3 standoffs on the rear deck, antenna forward, and the IMU pad is at the chassis centre. Three sonar brackets at -30/0/+30° complete it. The Onshape document is at https://cad.onshape.com/documents/811b6ce9d2d7bb8eeae0d3f5/w/180f2dcb37aaf1f55b780c7f/e/cb30a81581763758e3f047f7 (private to the owner's account).
 
+## v2 progress (branch `v2`, see PLAN_V2.md)
+
+**FPGA sonar timer (Phase 2): designed and simulated, never programmed.** An iCE40UP5K times the three sonar echoes and hands the ESP32 a 10-byte SPI frame with CRC-8 on each 50 Hz tick. The spec, the result codes and the reasons for each choice are in [fpga/README.md](fpga/README.md). Check: `make -C fpga check` runs the iverilog testbench (behavioural HC-SR04: range sweep 0.02-4 m within ±1 µs, round-robin, timeout, glitch reject, echo-never-falls, CRC vectors shared with the future C++ decoder), the yosys → nextpnr → icepack build, the resource and Fmax asserts, and `check_pcf.py` against the KiCad netlist.
+
+| Measured by the tools (yosys 0.72, nextpnr-ice40 0.11.1, seed 1) | Value | Limit |
+|---|---|---|
+| SB_LUT4 | 522 of 5280 | ≤ 1000 |
+| Flip-flops | 334 | |
+| Logic cells (nextpnr) | 688 of 5280 | |
+| Fmax, 12 MHz domain | 28.82 MHz | ≥ 24 MHz (2× clock) |
+| Fmax, SPI SCK domain | 100.65 MHz | ≥ 8 MHz (2× 4 MHz SPI) |
+
+The 12 MHz domain clears its limit by only 4.8 MHz, so new logic there should be re-checked. nextpnr does not time the frame-register → MISO path, because it crosses clock domains. That path is protected by design: the frame freezes while CS is low, and the firmware must hold CS ≥ 500 ns before the first SCK edge.
+
+**Rail ripple (Phase 5 step 1, task 5A): simulated in ngspice 44.2.** `make -C power ripple` runs `power/rail.cir` (switch-level TB6612 bridges into four motor loads at 20 kHz PWM, a switch-level AP63203 buck with a behavioural loop) and writes `results/ripple.json`. The run is deterministic. Every assumed value is listed in [power/ASSUMPTIONS.md](power/ASSUMPTIONS.md). Probe point: sonar VCC pin. "After" adds 4.7 Ω + 100 µF into a separate 3V3_SNS rail.
+
+| Case | Before Vpp (mV) | Before 40 kHz (mV) | After Vpp (mV) | After 40 kHz (mV) |
+|---|---|---|---|---|
+| 30 % duty | 8.62 | 0.475 | 0.334 | 0.0064 |
+| 60 % duty | 4.13 | 0.051 | 0.075 | 0.0012 |
+| 90 % duty | 5.57 | 0.580 | 0.072 | 0.0065 |
+| Stalled start, 70 % duty | 33.0 | 7.22 | 0.583 | 0.083 |
+
+The 40 kHz component drops 39.0 dB in the worst steady-state case (38.8 dB in the stalled start), against a 20 dB target. The 60 % duty case sits lowest because a square wave near 50 % duty has almost no 2nd harmonic. Absolute mV are approximate, since the parasitics are assumed and the buck model is not the vendor's; the before/after ratio is the robust number. The steady-state "before" 40 kHz level is already under 1 mV. Whether that is negligible depends on the sonar coupling constants, which Phase 5 sweeps. The fix costs 0.07 V of DC: 3V3_SNS sits at 3.088 V with all three sonars drawing 15 mA at once, 88 mV above the HC-SR04P's 3.0 V minimum. A real buck that runs 1-2 % low would eat most of that margin (see ASSUMPTIONS.md).
+
 ## Simulated vs built
 
 "Built" here would mean a physical object. None exists.
@@ -301,6 +326,8 @@ The layout is a 200 x 104 x 4 mm deck. Four TT motors hang under it on 3 mm plat
 |---|---|---|
 | **Simulated** | Every control result: success, collisions, lateral error, reaction time | 10 maps x 20 seeds in the simulator, `results/bench.json`, re-derived by `check_bench.py` |
 | **Simulated** | `controlStep()` behaviour | unit tests and closed-loop runs on the desktop; record/replay bit-exact |
+| **Simulated + bitstream (v2)** | iCE40 sonar timer | iverilog testbench passes, bitstream `fpga/build/top.bin` built (not committed), never programmed |
+| **Simulated (v2)** | Rail ripple before/after the sonar RC filter | ngspice, `results/ripple.json` |
 | **Designed and checked, not built** | ESP32 firmware | compiles for `esp32dev` (`pio run`) |
 | **Designed and checked, not built** | PCB | ERC and DRC numbers in [Hardware status](#hardware-status), Gerbers exported, never fabricated |
 | **Designed and checked, not built** | Chassis | live Onshape Part Studio, every feature regenerates, clearances measured; never printed |
