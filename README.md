@@ -339,7 +339,7 @@ python3 scripts/check_bench.py results/bench.json
 python3 scripts/check_readme.py --write                       # regenerate the three README tables
 
 # hardware
-bash hardware/check_erc.sh && python3 hardware/check_layout.py
+bash hardware/check_erc.sh && hardware/check_layout.py
 python3 hardware/autoroute.py && python3 hardware/post_route_fixes.py   # only to re-route (~3 min)
 bash hardware/check_drc.sh && bash hardware/export_fab.sh
 

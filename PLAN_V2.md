@@ -141,7 +141,7 @@ Install oss-cad-suite, ngspice and Espressif QEMU, then record their versions. W
 
 `check_layout.py` gets a `--netlist-only` mode, so pins can be checked before the board is re-placed.
 
-**Check:** `bash hardware/check_erc.sh && python3 hardware/check_layout.py --netlist-only` (ERC 0, every pins.h constant on its net).
+**Check:** `bash hardware/check_erc.sh && hardware/check_layout.py --netlist-only` (ERC 0, every pins.h constant on its net).
 
 ### Phase 2: FPGA RTL, testbench, bitstream (~$15, 3 h)
 Files: `fpga/rtl/{top,sonar_timer,spi_frame,crc8}.v`, `fpga/tb/`, `fpga/rover.pcf`, `fpga/Makefile`.

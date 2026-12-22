@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Phase-3 layout check for hardware/kicad/rover.kicad_pcb. Exit 0 only if all pass.
 
 Checks:
