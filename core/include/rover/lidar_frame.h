@@ -25,4 +25,11 @@ struct LidarParser {
 // (Amp < 100 or Amp == 65535, F5).
 float lidarRangeM(uint16_t dist_cm, uint16_t amp);
 
+// Noise guard on the latest frame, given the previous raw frame (both in metres, 0 = unreliable).
+// A drop of more than kLidarJumpM is a new object and is used at once (pop-up reaction stays one
+// frame). A smaller dip is treated as noise: the larger of the two frames is used, so one noisy
+// frame cannot pull the reading under the AVOID threshold.
+constexpr float kLidarJumpM = 0.30f;  // 7 sigma of the difference of two frames (3 cm noise each); the rover moves 5.5 mm per frame
+float lidarGuard(float latest, float prev);
+
 } // namespace rover

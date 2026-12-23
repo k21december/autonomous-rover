@@ -36,7 +36,9 @@ void Metrics::controlOutput(double t, const rover::RoverDebug& dbg) {
     // so any lower fwd (or leaving CRUISE) is the controller's first response.
     responding_ = (dbg.mode != rover::Mode::CRUISE && dbg.mode != rover::Mode::CALIBRATE) || dbg.fwd < fwd_cruise;
     if (pending_ >= 0 && responding_) {
-        reactions.push_back(std::max(0.0, t - pending_)); // an output never precedes its encounter; clamp anyway
+        // Both times sit on the 1 ms physics grid; round to 1 us so float drift in t (summed per step)
+        // does not turn 25 ms into 25.0000000000017 ms. Clamp: an output never precedes its encounter.
+        reactions.push_back(std::max(0.0, std::round((t - pending_) * 1e6) / 1e6));
         pending_ = -1.0;
     }
 }

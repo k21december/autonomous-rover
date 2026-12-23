@@ -197,8 +197,10 @@ static void testMap00() {
 static void testPopupReaction() {
     // A box appears 0.6 m ahead during straight cruise on the empty map. v2: the lidar (100 Hz, the
     // larger of the ~2 frames per 20 ms tick) sees it first, so the response comes in the first or
-    // second tick after the box appears: 10..40 ms. (v1 sonar-only window was 20..100 ms; changed
-    // with Krishaan's approval, Dec 22, because the lidar changed this timing on purpose.)
+    // second tick after the box appears. Approved window 10..25 ms (Krishaan, Dec 22: the lidar
+    // changed this timing on purpose); an earlier edit had written 10..40 ms. Set back to 10..25 ms
+    // on his instruction, and not widened if measurements exceed 25 ms.
+    // (v1 sonar-only window was 20..100 ms.)
     const sim::Map m = loadOrDie("map00");
     double lo = 1.0, hi = 0.0;
     for (int i = 0; i < 12; ++i) {
@@ -209,7 +211,7 @@ static void testPopupReaction() {
         CHECK(!r.reactions.empty() && r.already == 0);
         if (r.reactions.empty()) continue;
         const double rx = r.reactions.front();
-        CHECK(rx >= 0.010 && rx <= 0.040);
+        CHECK(rx >= 0.010 && rx <= 0.025);
         lo = std::min(lo, rx);
         hi = std::max(hi, rx);
     }

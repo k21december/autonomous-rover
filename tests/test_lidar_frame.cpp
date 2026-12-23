@@ -146,7 +146,18 @@ static void testRandomStream() {
                 unsigned(p.bad_frames));
 }
 
+static void testGuard() {
+    CHECK(lidarGuard(0.33f, 0.40f) == 0.40f);   // small dip: noise, keep the larger
+    CHECK(lidarGuard(0.41f, 0.40f) == 0.41f);
+    CHECK(lidarGuard(0.60f, 3.10f) == 0.60f);   // big drop: new object, use at once
+    CHECK(lidarGuard(3.10f, 0.60f) == 3.10f);   // object gone
+    CHECK(lidarGuard(0.0f, 0.10f) == 0.10f);    // small: keep the valid frame
+    CHECK(lidarGuard(0.0f, 2.0f) == 0.0f);      // unreliable after a far frame passes through
+    CHECK(lidarGuard(0.5f, 0.0f) == 0.5f);
+}
+
 int main() {
+    testGuard();
     testValid();
     testChecksumBytes0to7();
     testBadChecksum();

@@ -22,8 +22,8 @@ uint32_t fpgaLastFreshUs(int i); // micros() of the last fresh result from senso
 uint32_t fpgaBadFrames();
 
 // TF-Luna lidar on UART2 RX (GPIO34), 115200 8N1, 100 Hz frames, no TX.
-// lidarTake returns the larger of the checksum-valid frames since the previous call
-// (metres, 0 = unreliable reading), or false if none arrived.
+// lidarTake returns the latest checksum-valid frame after rover::lidarGuard (metres, 0 = unreliable
+// reading), or false if none arrived since the previous call.
 void lidarInit();
 bool lidarTake(float& m);
 uint32_t lidarBadFrames(); // checksum failures since boot

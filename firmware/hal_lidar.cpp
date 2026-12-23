@@ -10,7 +10,8 @@ namespace hal {
 static HardwareSerial g_uart(2);
 static rover::LidarParser g_parser;  // only touched by the UART event task after init
 static portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
-static float g_range_m = 0.0f;  // larger of the frames since the last lidarTake, guarded by g_mux
+static float g_range_m = 0.0f;  // latest frame after lidarGuard, guarded by g_mux
+static float g_prev_m = 0.0f;   // previous raw frame (UART event task only)
 static uint32_t g_seq = 0;      // bumps once per valid frame, guarded by g_mux
 static uint32_t g_taken = 0;    // seq seen by the last lidarTake (control loop only)
 
@@ -20,9 +21,11 @@ static void onRx() {
     while (g_uart.available() > 0) {
         if (!g_parser.feed(static_cast<uint8_t>(g_uart.read()))) continue;
         const float m = rover::lidarRangeM(g_parser.dist_cm, g_parser.amp);
+        const float guarded = rover::lidarGuard(m, g_prev_m);
+        g_prev_m = m;
         portENTER_CRITICAL(&g_mux);  // float + seq must change together for lidarTake
-        // Larger of the ~2 frames per 20 ms tick: one low noisy frame cannot trigger AVOID (option A).
-        if (m > g_range_m) g_range_m = m;
+        // Latest frame through the noise guard (core/lidar_frame.h), same rule as the sim.
+        g_range_m = guarded;
         ++g_seq;
         portEXIT_CRITICAL(&g_mux);
     }
@@ -43,7 +46,6 @@ bool lidarTake(float& m) {
     if (fresh) {
         m = g_range_m;
         g_taken = g_seq;
-        g_range_m = 0.0f;  // start the next tick's max; 0 is also the 'unreliable' value
     }
     portEXIT_CRITICAL(&g_mux);
     return fresh;

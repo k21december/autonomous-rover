@@ -25,7 +25,7 @@ struct RoverInputs {
     float dt;                      // s, time since previous call (nominal 0.02)
     float range_m[SONAR_COUNT];    // m, latest ultrasonic range (left, front, right)
     bool range_fresh[SONAR_COUNT]; // true only for the sensor that produced a new echo this tick
-    float lidar_m;                 // m, larger of the TF-Luna frames since the previous tick; 0 = none reliable
+    float lidar_m;                 // m, latest TF-Luna frame after lidarGuard; 0 = unreliable
     bool lidar_fresh;              // a checksum-valid lidar frame arrived since the previous tick
     float gyro_z;                  // rad/s, yaw rate, CCW positive
     float vbat;                    // V, battery voltage at the motor rail

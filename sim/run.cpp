@@ -1,4 +1,5 @@
 #include "run.h"
+#include "rover/lidar_frame.h"
 
 #include <cmath>
 
@@ -44,7 +45,8 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
     std::mt19937 lidar_rng(cfg.seed ^ 0x9E3779B9u);
     const long lidar_every = std::lround(lidar.period / kPhysicsDt);   // physics steps per frame
     const long lidar_phase = static_cast<long>(lidar_rng() % lidar_every); // per-run frame offset, 0..9 ms
-    float lidar_m = 0.0f;   // larger of the frames since the previous tick (0 = none valid)
+    float lidar_m = 0.0f;   // guarded latest frame (0 = unreliable)
+    float lidar_prev = 0.0f; // previous raw frame, for the guard
     bool lidar_new = false; // a frame arrived since the previous control tick
     long n_phys = 0;
 
@@ -73,7 +75,6 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
         in.lidar_m = lidar_m;
         in.lidar_fresh = lidar_new;
         lidar_new = false;
-        lidar_m = 0.0f;
 
         // ---- control: the shared firmware function ----
         const rover::MotorCommands out = rover::controlStep(in, st, p);
@@ -109,9 +110,11 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
             }
             // Frame measured at this instant; the 0.8 ms UART transfer is ignored (well under one tick).
             if (cfg.lidar && ++n_phys % lidar_every == lidar_phase) { // n_phys counts physics steps
-                // Option A (Krishaan, Dec 22): keep the larger of the ~2 frames per tick, so one low
-                // noisy frame cannot trigger AVOID on its own. 0 (unreliable) never wins over a valid frame.
-                lidar_m = std::max(lidar_m, static_cast<float>(lidar.measure(world, pose, kLidarMount, lidar_rng)));
+                // Latest frame through the noise guard (Dec 23): a small dip keeps the larger of the last two
+                // frames, a big drop (new object) is used at once. Same rule as firmware/hal_lidar.cpp.
+                const float raw = static_cast<float>(lidar.measure(world, pose, kLidarMount, lidar_rng));
+                lidar_m = rover::lidarGuard(raw, lidar_prev);
+                lidar_prev = raw;
                 lidar_new = true;
             }
             const double front = sonar.trueRange(world, pose, kSonarMounts[1], false);

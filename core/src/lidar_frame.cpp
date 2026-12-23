@@ -40,4 +40,8 @@ float lidarRangeM(uint16_t dist_cm, uint16_t amp) {
     return static_cast<float>(dist_cm) / 100.0f;
 }
 
+float lidarGuard(float latest, float prev) {
+    return prev - latest > kLidarJumpM ? latest : (latest > prev ? latest : prev);
+}
+
 } // namespace rover
