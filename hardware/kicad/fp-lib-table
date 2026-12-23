@@ -12,4 +12,7 @@
   (lib (name "Package_SON")(type "KiCad")(uri "${KICAD9_FOOTPRINT_DIR}/Package_SON.pretty")(options "")(descr ""))
   (lib (name "NetTie")(type "KiCad")(uri "${KICAD9_FOOTPRINT_DIR}/NetTie.pretty")(options "")(descr ""))
   (lib (name "MountingHole")(type "KiCad")(uri "${KICAD9_FOOTPRINT_DIR}/MountingHole.pretty")(options "")(descr ""))
+  (lib (name "Package_DFN_QFN")(type "KiCad")(uri "${KICAD9_FOOTPRINT_DIR}/Package_DFN_QFN.pretty")(options "")(descr ""))
+  (lib (name "Oscillator")(type "KiCad")(uri "${KICAD9_FOOTPRINT_DIR}/Oscillator.pretty")(options "")(descr ""))
+  (lib (name "Connector_Card")(type "KiCad")(uri "${KICAD9_FOOTPRINT_DIR}/Connector_Card.pretty")(options "")(descr ""))
 )

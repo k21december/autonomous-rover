@@ -6,6 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"   # pio's installer puts it here
+source scripts/env.sh                  # oss-cad-suite (yosys, nextpnr, iverilog) for the fpga step
 LOG=build/check-logs
 mkdir -p "$LOG"
 
@@ -42,7 +43,7 @@ key = lambda d: (d[\"params_fnv\"], d[\"overall\"], d[\"maps\"])
 sys.exit(key(a) != key(b) and \"fresh bench differs from results/bench.json: rerun the bench and commit it\")" build/bench.json results/bench.json'
 # Phases 3-4: schematic, layout, routed board, fab outputs
 step erc      kicad-cli 'bash hardware/check_erc.sh'
-step layout   kicad-cli 'python3 hardware/check_layout.py'
+step layout   kicad-cli 'hardware/check_layout.py'
 step drc      kicad-cli 'bash hardware/check_drc.sh'
 step fab      python3 'cd hardware/out
                        for f in gerbers/rover-{F_Cu.gtl,B_Cu.gbl,F_Mask.gts,B_Mask.gbs,F_Silkscreen.gto,Edge_Cuts.gm1,PTH.drl,NPTH.drl} \
@@ -52,6 +53,11 @@ step fab      python3 'cd hardware/out
                        python3 -c "import json; h = json.load(open(\"mount_holes.json\")); assert len(h[\"holes\"]) == 4, h"'
 # Phase 5: chassis (offline check of the committed live Onshape report)
 step mechanical python3 'python3 -m pytest -q mechanical/tests && python3 mechanical/check_fit.py'
+# v2 Phase 2: FPGA testbench, bitstream, size/Fmax asserts, pcf vs netlist; fresh summary must equal the committed one
+step fpga     yosys   'make -C fpga check
+                       diff fpga/build/summary.json results/fpga_summary.json'
+# v2 Phase 5: ngspice ripple reproduces results/ripple.json; noise bench reproduces results/noise.json
+step noise    ngspice 'make -C power check && python3 scripts/check_noise.py'
 # Phase 6: README numbers match the JSON reports and a fresh ERC/DRC
 step readme   kicad-cli 'python3 scripts/check_readme.py'
 

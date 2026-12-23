@@ -14,6 +14,8 @@ const SonarMount kSonarMounts[3] = {
     {0.09, -0.05, -30.0 * M_PI / 180.0} // right
 };
 
+const SonarMount kLidarMount = {0.10, 0.0, 0.0};
+
 namespace {
 
 // Numbers following "key": a single number, or every number inside its [...] (any nesting).
@@ -195,13 +197,31 @@ double SonarModel::trueRange(const Map& m, const Pose& p, const SonarMount& s, b
     return std::clamp(best, r_min, r_max);
 }
 
-double SonarModel::measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng) const {
+double SonarModel::measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng, bool* dropped) const {
     std::uniform_real_distribution<double> u(0.0, 1.0);
     std::normal_distribution<double> n(0.0, 1.0);
     const double drop = u(rng), z = n(rng); // always draw both: fixed RNG consumption per call
+    if (dropped) *dropped = drop < p_dropout;
     if (drop < p_dropout) return r_max;
     const double r = trueRange(m, p, s);
     return std::clamp(r + z * (noise_abs + noise_rel * r), r_min, r_max);
+}
+
+double LidarModel::trueRange(const Map& m, const Pose& p, const SonarMount& s) const {
+    const double c = std::cos(p.th), sn = std::sin(p.th);
+    const double ox = p.x + c * s.x - sn * s.y, oy = p.y + sn * s.x + c * s.y;
+    double best = std::numeric_limits<double>::infinity();
+    for (int i = 0; i < rays; ++i)
+        best = std::min(best, rayCast(m, ox, oy, p.th + s.ang - half_fov + 2.0 * half_fov * i / (rays - 1), true));
+    return best;
+}
+
+double LidarModel::measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng) const {
+    std::normal_distribution<double> n(0.0, 1.0);
+    const double z = n(rng); // drawn before any early return: fixed RNG consumption per call
+    const double r = trueRange(m, p, s);
+    if (r < r_min) return 0.0;
+    return std::clamp(r + z * std::max(0.03, 0.01 * r), r_min, r_max);
 }
 
 } // namespace sim

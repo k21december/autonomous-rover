@@ -58,9 +58,25 @@ struct SonarModel {
     double p_dropout = 0.02;                   // reports r_max
     // Noise-free nearest hit inside the cone, clamped to [r_min, r_max].
     double trueRange(const Map& m, const Pose& p, const SonarMount& s, bool walls = true) const;
-    double measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng) const;
+    // *dropped (if given) is set to whether this read was a dropout.
+    double measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng, bool* dropped = nullptr) const;
 };
 
 extern const SonarMount kSonarMounts[3]; // left, front, right
+
+// TF-Luna single-point lidar (docs/facts.md F4, F7). Narrow beam, so it misses what the sonar cone catches off-axis.
+struct LidarModel {
+    double half_fov = 1.0 * 3.14159265358979 / 180.0; // F7: FoV 2 deg
+    int rays = 5;
+    double r_min = 0.2, r_max = 8.0; // F7
+    double period = 0.01;            // s, F4: 100 Hz factory default
+    // Noise-free nearest hit inside the beam (walls included), not clamped; +inf when nothing is hit.
+    double trueRange(const Map& m, const Pose& p, const SonarMount& s) const;
+    // sigma = max(3 cm, 1 % of range). Assumed: the manual's +-6 cm / +-2 % read as 2 sigma.
+    // Under r_min returns 0, the same "unreliable" value the firmware HAL reports.
+    double measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng) const;
+};
+
+extern const SonarMount kLidarMount; // front centre, beside the front sonar, looking straight ahead
 
 } // namespace sim

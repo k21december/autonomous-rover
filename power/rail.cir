@@ -1,0 +1,115 @@
+* rail.cir -- rover power rails, ngspice. Phase 5 step 1 (PLAN_V2 "Noise fix").
+* Not a standalone deck: power/run_rail.py writes a top deck that sets
+*   .param duty emf_frac isns   and one   Xsns p3v3 sns lgnd sns_before|sns_after
+* then .include's this file. Every assumed value is listed in power/ASSUMPTIONS.md.
+* Node 0 = GND_MOT at J1 (battery negative lands on GND_MOT); "lgnd" = logic GND (ngspice treats a node named gnd as 0).
+* Topology from hardware/kicad/rover.kicad_sch netlist:
+*   J1 -> Q1 -> J2(switch) -> VBAT -> NT1 -> VM ; GND_MOT -> NT2 -> GND ; U4 IN on VBAT, U4 GND on GND.
+
+.param vbat_ocv=7.4 r_bat=0.10 l_lead=0.3u r_lead=0.02 rq1=0.02 r_sw=0.01
+.param r_nt=1m l_nt=5n
+.param c1=470u c1_esr=0.15 c1_esl=5n
+.param c10u_vm=6u c10u_3v3=6u c22u_3v3=11u c100n=90n esr_mlcc=5m
+.param rmot=4 lmot=1m ron_tb=0.25 fpwm=20k trf_pwm=50n
+.param fsw=1.1meg l1=3.9u dcr_l1=30m ron_bhi=0.08 ron_blo=0.05
+.param kp=1.1 ki=1e4 kd=3.5u fd=300k i_logic=0.20 i_lidar=0.07
+.param r_trace=20m l_trace=10n
+
+* ---- battery, leads, Q1 (R_on), J2 switch ----
+Vcell  bat_p 0 {vbat_ocv}
+Rbat   bat_p b1 {r_bat+r_lead}
+Lbat   b1 bat_in {l_lead}
+Rq1    bat_in bat_prot {rq1}
+Rsw    bat_prot vbat {r_sw}
+* VBAT caps (C2 10u 25V derated, C3 100n), TF-Luna LDO load
+C2     vbat c2e {c10u_vm}
+R2esr  c2e lgnd {esr_mlcc}
+C3     vbat lgnd {c100n}
+Ilidar vbat lgnd {i_lidar}
+* NT1 net tie VBAT-VM, NT2 star GND_MOT-GND
+Rnt1   vbat nt1 {r_nt}
+Lnt1   nt1 vm {l_nt}
+Rnt2   0 nt2 {r_nt}
+Lnt2   nt2 lgnd {l_nt}
+
+* ---- VM decoupling: C1 470u electrolytic + per TB6612 2x10u (derated) + 2x100n ----
+C1     vm c1a {c1}
+Rc1    c1a c1b {c1_esr}
+Lc1    c1b 0 {c1_esl}
+Cvm10  vm cvm10e {4*c10u_vm}
+Rvm10  cvm10e 0 {esr_mlcc/4}
+Cvm100 vm 0 {4*c100n}
+
+* ---- TB6612 x2 = 4 half-bridges, ESP32 LEDC channels on one timer: edges aligned ----
+* hi switch on when pwm>0.75, lo when pwm<0.25: ~25 ns dead time, body diodes carry it.
+Vpwm   pwm 0 PULSE(0 1 0 {trf_pwm} {trf_pwm} {duty/fpwm-trf_pwm} {1/fpwm})
+.model swhi sw(vt=0.75 vh=0 ron={ron_tb} roff=1e6)
+.model swlo sw(vt=-0.25 vh=0 ron={ron_tb} roff=1e6)
+.model dbody d(is=1e-9 n=1.5 rs=0.05)
+.subckt motch vm gm pwm params: emf=0
+Shi  vm a pwm gm swhi
+Slo  a gm gm pwm swlo
+Dhi  a vm dbody
+Dlo  gm a dbody
+* motor: R-L-back-EMF, return through the other (held-low) half-bridge's low side
+Rm   a m1 {rmot}
+Lm   m1 m2 {lmot}
+Vemf m2 m3 {emf}
+Rret m3 gm {ron_tb}
+.ends
+XM1 vm 0 pwm motch emf={emf_frac*duty*vbat_ocv}
+XM2 vm 0 pwm motch emf={emf_frac*duty*vbat_ocv}
+XM3 vm 0 pwm motch emf={emf_frac*duty*vbat_ocv}
+XM4 vm 0 pwm motch emf={emf_frac*duty*vbat_ocv}
+
+* ---- AP63203 buck, 1.1 MHz (F18). NO VENDOR NGSPICE MODEL EXISTS: this is a switch-level
+* synchronous buck with a behavioural voltage-mode PID loop (the real part is current-mode),
+* tuned only to be stable (crossover ~60 kHz, ~50 deg margin), not to match the datasheet.
+* switch thresholds overlap by a few ns (tiny shoot-through) so the inductor is never open-circuit
+Sbhi   vbat swn cmp 0 swbhi
+Sblo   swn lgnd 0 cmp swblo
+.model swbhi sw(vt=0.45 vh=0 ron={ron_bhi} roff=1e6)
+.model swblo sw(vt=-0.55 vh=0 ron={ron_blo} roff=1e6)
+Rsnub  swn snb 10
+Csnub  snb lgnd 100p
+L1     swn l1b {l1}
+Rl1    l1b p3v3 {dcr_l1}
+C56    p3v3 c56e {2*c22u_3v3}
+R56    c56e lgnd {esr_mlcc/2}
+* rest of +3V3: C9 10u (derated) + ~18x100n spread over the board, lumped
+C3v3   p3v3 c3v3e {c10u_3v3+18*c100n}
+R3v3   c3v3e lgnd {esr_mlcc}
+Ilogic p3v3 lgnd {i_logic}
+* controller (ideal, referenced to node 0; FB = +3V3 via U4's internal divider)
+Bint   0 ni I={ki}*(3.3-v(p3v3,lgnd))
+Cint   ni 0 1
+Rint   ni 0 1e9
+Bfb    fb 0 V=v(p3v3,lgnd)
+Rfd    fb fbf 1
+Cfd    fbf 0 {1/(6.2832*fd)}
+Bduty  dty 0 V=max(0.02, min(0.95, {kp}*(3.3-v(p3v3,lgnd)) + v(ni) - {kd}*ddt(v(fbf))))
+Vramp  rmp 0 PULSE(0 1 0 {1/fsw-6n} 5n 1n {1/fsw})
+Bcmp   cmpr 0 V=0.5*(1+tanh(200*(v(dty)-v(rmp))))
+* 2 ns lag on the comparator output: keeps the timestep finite at switch edges
+Rcmp   cmpr cmp 1
+Ccmp   cmp 0 2n
+
+* ---- sonar supply: +3V3 -> Xsns (variant, set by top deck) -> trace -> sonar VCC pin ----
+.subckt sns_before in out lgnd
+Rdirect in out 1u
+.ends
+.subckt sns_after in out lgnd
+* fix: R20 4.7 R + C42 100 uF into 3V3_SNS (C42 = KEMET T520B107M006ATE040 polymer, 40 mOhm max ESR)
+Rf  in out 4.7
+Cf  out cfe 100u
+Rcf cfe cfl 40m
+Lcf cfl lgnd 2n
+.ends
+Rtr    sns tr1 {r_trace}
+Ltr    tr1 svcc {l_trace}
+* 3 sonar headers lumped at one pin: 3x100n local decoupling + sonar current
+Csvcc  svcc lgnd {3*c100n}
+Isonar svcc lgnd {isns}
+
+.ic v(vbat)=7.3 v(vm)=7.3 v(bat_in)=7.3 v(bat_prot)=7.3 v(p3v3)=3.3 v(sns)=3.3 v(svcc)=3.3
++ v(fbf)=3.3 v(fb)=3.3 v(ni)=0.47 v(lgnd)=0

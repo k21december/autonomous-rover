@@ -1,0 +1,12 @@
+# iCE40UP5K-SG48 pin constraints. Checked against the KiCad netlist by check_pcf.py.
+set_io clk_12m 35
+set_io fpga_sck 46
+# pull-up keeps CS idle high while the ESP32 boots
+set_io -pullup yes fpga_cs_n 47
+set_io fpga_miso 48
+set_io sonar_l_trig 2
+set_io sonar_l_echo 3
+set_io sonar_f_trig 4
+set_io sonar_f_echo 6
+set_io sonar_r_trig 9
+set_io sonar_r_echo 10

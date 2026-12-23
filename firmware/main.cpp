@@ -1,10 +1,12 @@
 // Rover firmware: 50 Hz loop around the shared controlStep().
-//   sense (sonar round-robin, gyro Z, vbat) -> controlStep() -> motor duties -> log
+//   sense (FPGA sonar frame, lidar, gyro Z, vbat) -> controlStep() -> motor duties -> log
+// The log row goes to Serial and to the SD logger task; both use rover::formatRecordRow.
 // Compile only (`pio run -e esp32dev`); this repo never flashes a board.
 #include <Arduino.h>
 
 #include "hal.h"
 #include "rover/control_step.h"
+#include "rover/record.h"
 
 namespace {
 constexpr uint32_t kPeriodMs = 20;        // 50 Hz, same as the sim controller rate
@@ -14,6 +16,7 @@ constexpr uint32_t kBaud = 921600;        // a full log row every tick needs ~12
 // Every tick, not every 10th: controlStep() keeps state, so replay can only be
 // bit-identical if it sees every input row (see README "Firmware").
 constexpr int kLogEveryTicks = 1;
+constexpr long kStatsEveryTicks = 250;    // 5 s: bus error counters as a '#' comment row (replay skips it)
 
 const rover::RoverParams params{};
 rover::RoverState state{};
@@ -29,16 +32,11 @@ void trip(const char* why) {
     hal::motorsOff();
 }
 
-// Same columns as sim::writeRecordRow so `rover_sim --replay` reads it.
-// %.9g round-trips a float exactly and, unlike %a, works with every printf.
 void logRow(const rover::RoverInputs& in, const rover::MotorCommands& out) {
-    char buf[320];
-    const int n = snprintf(buf, sizeof buf, "%ld,%.9g,%.9g,%.9g,%.9g,%d,%d,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%.9g,%.9g,%.9g,%.9g\n",
-        tick, double(in.dt), double(in.range_m[0]), double(in.range_m[1]), double(in.range_m[2]),
-        int(in.range_fresh[0]), int(in.range_fresh[1]), int(in.range_fresh[2]), double(in.gyro_z), double(in.vbat),
-        double(out.duty[0]), double(out.duty[1]), double(out.duty[2]), double(out.duty[3]), int(out.dbg.mode),
-        double(out.dbg.heading), double(out.dbg.lateral), double(out.dbg.fwd), double(out.dbg.turn));
+    char buf[rover::kRecordRowMax];
+    const int n = rover::formatRecordRow(buf, sizeof buf, tick, in, out);
     if (n > 0 && n < int(sizeof buf)) Serial.write(reinterpret_cast<const uint8_t*>(buf), n);
+    hal::sdlogPush(tick, in, out);
 }
 } // namespace
 
@@ -46,13 +44,14 @@ void setup() {
     Serial.setTxBufferSize(4096); // with a buffer, print never blocks the loop at this rate
     Serial.begin(kBaud);
     hal::motorsInit();
-    hal::sonarInit();
+    hal::fpgaInit();
+    hal::lidarInit();
     hal::vbatInit();
     if (!hal::imuInit()) Serial.println("# IMU init failed");
-    Serial.printf("# rover_sim record v1 map=hardware seed=0 params_fnv=%08lx\n",
-                  static_cast<unsigned long>(rover::paramsHash(params)));
-    Serial.println("k,dt,range_l,range_f,range_r,fresh_l,fresh_f,fresh_r,gyro_z,vbat,"
-                   "duty_fl,duty_rl,duty_fr,duty_rr,mode,heading,lateral,fwd,turn");
+    char header[256];
+    rover::formatRecordHeader(header, sizeof header, "hardware", 0, rover::paramsHash(params));
+    Serial.print(header);
+    if (!hal::sdlogInit(header)) Serial.println("# SD init failed, logging to serial only");
     boot_us = prev_us = imu_ok_us = micros();
     wake = xTaskGetTickCount();
 }
@@ -66,20 +65,26 @@ void loop() {
 
     rover::RoverInputs in{};
     in.dt = gap * 1e-6f; // measured, so a late tick integrates the right heading change
-    hal::sonarTick(in.range_m, in.range_fresh);
+    hal::fpgaTick(in.range_m, in.range_fresh); // before the ADC1 read: GPIO36 errata (docs/facts.md F17)
+    in.lidar_fresh = hal::lidarTake(in.lidar_m);
     if (hal::imuReadGyroZ(gyro_held)) imu_ok_us = now;
     in.gyro_z = gyro_held;
     in.vbat = hal::vbatRead();
 
     if (now - imu_ok_us > kFaultUs) trip("imu");
     for (int i = 0; i < 3; ++i) {
-        const uint32_t last = hal::sonarLastEchoUs(i);
+        const uint32_t last = hal::fpgaLastFreshUs(i);
         if (now - (last != 0 ? last : boot_us) > kFaultUs) trip("sonar");
     }
 
     const rover::MotorCommands out = rover::controlStep(in, state, params);
     if (!failsafe) hal::motorsWrite(out.duty);
     if (tick % kLogEveryTicks == 0) logRow(in, out); // controller output, before the failsafe gate
+
+    if (tick % kStatsEveryTicks == 0)
+        Serial.printf("# stats k=%ld fpga_bad=%lu lidar_bad=%lu sd_dropped=%lu\n", tick,
+                      static_cast<unsigned long>(hal::fpgaBadFrames()), static_cast<unsigned long>(hal::lidarBadFrames()),
+                      static_cast<unsigned long>(hal::sdlogDropped()));
 
     if (micros() - now > kPeriodMs * 1000u) trip("overrun"); // body alone took longer than a period
     ++tick;

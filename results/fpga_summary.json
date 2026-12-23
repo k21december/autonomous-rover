@@ -1,0 +1,19 @@
+{
+  "luts": 522,
+  "ffs": 334,
+  "carry": 189,
+  "lc_used": 688,
+  "lc_total": 5280,
+  "io_used": 10,
+  "io_total": 39,
+  "fmax_mhz": {
+    "clk_12m$SB_IO_IN_$glb_clk": {
+      "achieved": 28.82,
+      "constraint": 12
+    },
+    "fpga_sck$SB_IO_IN_$glb_clk": {
+      "achieved": 100.65,
+      "constraint": 12
+    }
+  }
+}

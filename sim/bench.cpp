@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -84,7 +85,13 @@ struct Agg {
         sum_abs_y += m.sum_abs_y;
         n_y += m.n_y;
         reactions.insert(reactions.end(), m.reactions.begin(), m.reactions.end());
+        sonar_reads += m.sonar_reads;
+        bad_reads += m.bad_reads;
+        false_echoes += m.false_echoes;
+        dropouts += m.dropouts;
+        bad_excl_ripple += m.bad_excl_ripple;
     }
+    long sonar_reads = 0, bad_reads = 0, false_echoes = 0, dropouts = 0, bad_excl_ripple = 0; // not in bench.json
     double success() const { return runs ? double(ok) / runs : 0.0; }
     double rms() const { return n_y ? std::sqrt(sum_y2 / double(n_y)) : 0.0; }
     double meanAbs() const { return n_y ? sum_abs_y / double(n_y) : 0.0; }
@@ -99,29 +106,36 @@ struct Agg {
     }
 };
 
+// sim/maps/mapNN.json; prints the error and returns false on failure.
+bool loadBenchMap(int mi, Map& map, std::string& path) {
+    char b[64];
+    std::snprintf(b, sizeof b, "sim/maps/map%02d.json", mi);
+    path = b;
+    std::string err;
+    if (loadMap(path, map, err)) return true;
+    std::fprintf(stderr, "bench: %s (run from the repo root)\n", err.c_str());
+    return false;
+}
+
 } // namespace
 
-int runBench(const rover::RoverParams& params, const std::string& json_path, bool assert_thresholds) {
+int runBench(const rover::RoverParams& params, const std::string& json_path, bool assert_thresholds, bool lidar) {
     std::vector<Agg> per_map(kMaps);
     Agg all;
     std::string runs_json[kMaps], names[kMaps], files[kMaps], hashes[kMaps];
 
     for (int mi = 0; mi < kMaps; ++mi) {
-        char path[64];
-        std::snprintf(path, sizeof path, "sim/maps/map%02d.json", mi);
         Map map;
-        std::string err;
-        if (!loadMap(path, map, err)) {
-            std::fprintf(stderr, "bench: %s (run from the repo root)\n", err.c_str());
-            return 2;
-        }
+        std::string path;
+        if (!loadBenchMap(mi, map, path)) return 2;
         names[mi] = map.name;
         files[mi] = path;
-        hashes[mi] = shell("sha256sum " + std::string(path)).substr(0, 64);
+        hashes[mi] = shell("sha256sum " + path).substr(0, 64);
         for (uint32_t seed = 1; seed <= kSeeds; ++seed) {
             RunConfig cfg;
             cfg.seed = seed;
             cfg.params = params;
+            cfg.lidar = lidar;
             const Metrics m = runSim(map, cfg).metrics;
             per_map[mi].add(m);
             all.add(m);
@@ -166,6 +180,7 @@ int runBench(const rover::RoverParams& params, const std::string& json_path, boo
         }
         std::fprintf(o, "{\n  \"tool\": \"rover_sim --bench\",\n  \"git_commit\": \"%s\",\n  \"git_dirty\": %s,\n",
                      commit.c_str(), dirty ? "true" : "false");
+        std::fprintf(o, "  \"lidar\": %s,\n", lidar ? "true" : "false");
         std::fprintf(o, "  \"seeds\": [1, %d],\n  \"params_fnv\": \"%08x\",\n  \"params\": {", kSeeds,
                      rover::paramsHash(params));
         writeParams(o, params);
@@ -189,6 +204,145 @@ int runBench(const rover::RoverParams& params, const std::string& json_path, boo
         }
     }
     return assert_thresholds && !pass ? 1 : 0;
+}
+
+namespace {
+
+// Value of the first number after `key` that comes after position `from` in `s`, and before the next '}'
+// (so a missing key is not silently read from the next object). Returns npos on failure.
+size_t findKey(const std::string& s, const std::string& key, size_t from) {
+    return from == std::string::npos ? from : s.find("\"" + key + "\"", from);
+}
+
+// results.<variant>.duty30/60/90.v40k_mV from ripple.json. shortcut: targeted text search, not a JSON parser;
+// relies on ripple.json's key order (results before worst_over_duty_sweep). Upgrade if the file layout changes.
+bool loadRipple(const std::string& path, const std::string& variant, double v40[3]) {
+    std::FILE* f = std::fopen(path.c_str(), "r");
+    if (!f) {
+        std::fprintf(stderr, "noise: cannot read %s\n", path.c_str());
+        return false;
+    }
+    std::string s;
+    char buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) s.append(buf, n);
+    std::fclose(f);
+    const size_t var = findKey(s, variant, findKey(s, "results", 0));
+    const char* duties[3] = {"duty30", "duty60", "duty90"};
+    for (int i = 0; i < 3; ++i) {
+        const size_t dk = findKey(s, duties[i], var);
+        const size_t vk = findKey(s, "v40k_mV", dk);
+        const size_t colon = vk == std::string::npos ? vk : s.find(':', vk);
+        char* end = nullptr;
+        if (colon != std::string::npos && colon < s.find('}', dk)) v40[i] = std::strtod(s.c_str() + colon + 1, &end);
+        if (!end || end == s.c_str() + colon + 1 || !std::isfinite(v40[i]) || v40[i] < 0) {
+            std::fprintf(stderr, "noise: %s has no numeric results.%s.%s.v40k_mV\n", path.c_str(), variant.c_str(), duties[i]);
+            return false;
+        }
+    }
+    return true;
+}
+
+struct NoiseCfg {
+    std::string name;
+    const RippleNoise* ripple; // null = baseline
+    Agg all;
+    std::vector<Agg> per_map;
+};
+
+void runNoiseCfg(NoiseCfg& c, const rover::RoverParams& params, const std::vector<Map>& maps) {
+    c.per_map.assign(maps.size(), Agg{});
+    for (size_t mi = 0; mi < maps.size(); ++mi)
+        for (uint32_t seed = 1; seed <= kSeeds; ++seed) {
+            RunConfig cfg;
+            cfg.seed = seed;
+            cfg.params = params;
+            cfg.ripple = c.ripple; // lidar stays on: the v2 sensor set, as in the normal bench
+            const Metrics m = runSim(maps[mi], cfg).metrics;
+            c.per_map[mi].add(m);
+            c.all.add(m);
+        }
+    const Agg& a = c.all;
+    std::printf("%-16s success %3d/%d  coll %3d  tmo %2d  sonar_reads %6ld  bad %5ld  false_echo %5ld  dropout %4ld  "
+                "bad_excl_ripple %4ld\n",
+                c.name.c_str(), a.ok, a.runs, a.collisions, a.timeouts, a.sonar_reads, a.bad_reads, a.false_echoes,
+                a.dropouts, a.bad_excl_ripple);
+    std::fflush(stdout);
+}
+
+} // namespace
+
+int runNoiseBench(const rover::RoverParams& params, const std::string& ripple_path, const std::string& variant,
+                  double coupling, const std::string& json_path) {
+    std::vector<Map> maps(kMaps);
+    for (int mi = 0; mi < kMaps; ++mi) {
+        std::string path;
+        if (!loadBenchMap(mi, maps[mi], path)) return 2;
+    }
+    RippleNoise rn[2]; // before, after
+    const char* variants[2] = {"before", "after"};
+    for (int v = 0; v < 2; ++v)
+        if (!loadRipple(ripple_path, variants[v], rn[v].v40_mV)) return 2;
+
+    std::vector<double> couplings = {0.25, 1.0, 4.0};
+    std::vector<RippleNoise> rns; // one per (variant, coupling); reserved so NoiseCfg pointers stay valid
+    std::vector<NoiseCfg> cfgs;
+    if (!variant.empty()) { // single config
+        const int v = variant == "after";
+        rns.push_back(rn[v]);
+        rns.back().coupling = coupling;
+        couplings = {coupling};
+        cfgs.push_back({variant + "_x" + num(coupling), &rns.back(), {}, {}});
+    } else {
+        rns.reserve(6);
+        cfgs.push_back({"baseline", nullptr, {}, {}});
+        for (int v = 0; v < 2; ++v)
+            for (double c : couplings) {
+                rns.push_back(rn[v]);
+                rns.back().coupling = c;
+                cfgs.push_back({std::string(variants[v]) + "_x" + num(c), &rns.back(), {}, {}});
+            }
+    }
+    for (auto& c : cfgs) runNoiseCfg(c, params, maps);
+    if (json_path.empty()) return 0;
+
+    std::FILE* o = std::fopen(json_path.c_str(), "w");
+    if (!o) {
+        std::fprintf(stderr, "noise: cannot write %s\n", json_path.c_str());
+        return 2;
+    }
+    // Deterministic on purpose (no git hash or time): a fresh run must equal the committed file byte for byte.
+    std::fprintf(o, "{\n  \"tool\": \"rover_sim --bench --ripple\",\n  \"ripple_file\": \"%s\",\n", ripple_path.c_str());
+    std::fprintf(o, "  \"v40k_mV\": {");
+    for (int v = 0; v < 2; ++v)
+        std::fprintf(o, "%s\"%s\": {\"duty30\": %s, \"duty60\": %s, \"duty90\": %s}", v ? ", " : "", variants[v],
+                     num(rn[v].v40_mV[0]).c_str(), num(rn[v].v40_mV[1]).c_str(), num(rn[v].v40_mV[2]).c_str());
+    std::fprintf(o, "},\n  \"model\": \"p = min(p_max, a * coupling * max(0, V40(mean |duty| of previous tick) - V0)); "
+                    "false echo reports U(r_min, true range)\",\n");
+    std::fprintf(o, "  \"V0_mV\": %s,\n  \"a_per_mV\": %s,\n  \"p_max\": %s,\n  \"couplings\": [", num(kRippleV0).c_str(),
+                 num(kRippleA).c_str(), num(kRipplePMax).c_str());
+    for (size_t i = 0; i < couplings.size(); ++i) std::fprintf(o, "%s%s", i ? ", " : "", num(couplings[i]).c_str());
+    std::fprintf(o, "],\n  \"lidar\": true,\n  \"seeds\": [1, %d],\n  \"params_fnv\": \"%08x\",\n  \"bad_read_threshold_m\": 0.1,\n"
+                    "  \"configs\": {",
+                 kSeeds, rover::paramsHash(params));
+    for (size_t ci = 0; ci < cfgs.size(); ++ci) {
+        const NoiseCfg& c = cfgs[ci];
+        const Agg& a = c.all;
+        std::fprintf(o, "%s\n    \"%s\": {\"runs\": %d, \"successes\": %d, \"collisions\": %d, \"timeouts\": %d, "
+                        "\"sonar_reads\": %ld, \"bad_reads\": %ld, \"false_echoes\": %ld, \"dropouts\": %ld, "
+                        "\"bad_reads_excl_ripple\": %ld,\n      \"maps\": [",
+                     ci ? "," : "", c.name.c_str(), a.runs, a.ok, a.collisions, a.timeouts, a.sonar_reads, a.bad_reads,
+                     a.false_echoes, a.dropouts, a.bad_excl_ripple);
+        for (size_t mi = 0; mi < c.per_map.size(); ++mi)
+            std::fprintf(o, "%s{\"name\": \"%s\", \"successes\": %d, \"bad_reads\": %ld}", mi ? ", " : "",
+                         maps[mi].name.c_str(), c.per_map[mi].ok, c.per_map[mi].bad_reads);
+        std::fprintf(o, "]}");
+    }
+    std::fprintf(o, "\n  }\n}\n");
+    if (std::fclose(o) != 0) {
+        std::fprintf(stderr, "noise: error writing %s\n", json_path.c_str());
+        return 2;
+    }
+    return 0;
 }
 
 } // namespace sim

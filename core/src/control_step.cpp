@@ -7,6 +7,10 @@ namespace rover {
 namespace {
 
 constexpr float kNoEcho = 4.0f; // m, what an unseen sensor is assumed to read
+// TF-Luna rated range (docs/facts.md F7). Sensor limits, not tunables, so they are not in RoverParams
+// (that keeps params_fnv unchanged and v1 logs still replay).
+constexpr float kLidarMin = 0.20f;
+constexpr float kLidarMax = 8.0f;
 
 float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 float minf(float a, float b) { return a < b ? a : b; }
@@ -75,7 +79,14 @@ MotorCommands controlStep(const RoverInputs& in, RoverState& st, const RoverPara
         st.range_seen[i] = true;
     }
     const float left = st.range_seen[SONAR_LEFT] ? st.range_filt[SONAR_LEFT] : kNoEcho;
-    const float front = st.range_seen[SONAR_FRONT] ? st.range_filt[SONAR_FRONT] : kNoEcho;
+    float front = st.range_seen[SONAR_FRONT] ? st.range_filt[SONAR_FRONT] : kNoEcho;
+    // Lidar: 2 deg beam at 100 Hz vs a 15 deg sonar cone read every 60 ms. Take the nearer of the two,
+    // but only for a frame that arrived this tick and is inside the rated range (0 = unreliable frame).
+    // Not latched: a stale lidar value never holds the front range down.
+    const float lidar = in.lidar_m;
+    const bool lidar_ok = in.lidar_fresh && std::isfinite(lidar) && lidar >= kLidarMin && lidar <= kLidarMax;
+    const float sonar_front = front;
+    if (lidar_ok) front = minf(front, lidar);
     const float right = st.range_seen[SONAR_RIGHT] ? st.range_filt[SONAR_RIGHT] : kNoEcho;
 
     if (st.mode == Mode::CALIBRATE) {
@@ -121,8 +132,17 @@ MotorCommands controlStep(const RoverInputs& in, RoverState& st, const RoverPara
         } else if (st.avoid_locked && front < p.d_avoid_enter) {
             st.avoid_locked = false; // blocked again: resume turning
         }
+        // Timed out, but sonar and lidar both read clear ahead and the turn is not pinned at its limit:
+        // the obstacle-side sonar keeps seeing the next box (clutter), the path itself is open. Reversing
+        // blind (no rear sensor) is then the riskier move, so resume CRUISE with the parallel commit.
+        // Needs the lidar's independent confirmation: with the sonar alone (v1) this stays a BACKUP.
+        const bool clear_confirmed = lidar_ok && lidar > p.d_front_clear && sonar_front > p.d_front_clear;
+        if (st.mode_time > p.avoid_max_time && clear_confirmed && !at_limit) {
+            setMode(st, Mode::CRUISE);
+            st.commit_left = p.d_commit;
+        }
         // turned as far as allowed and still blocked, too close, or taking too long: back up
-        if (front < p.d_backup || st.mode_time > p.avoid_max_time || (!st.avoid_locked && at_limit)) {
+        else if (front < p.d_backup || st.mode_time > p.avoid_max_time || (!st.avoid_locked && at_limit)) {
             setMode(st, Mode::BACKUP);
         } else if (obstacle_side <= p.d_avoid_exit) {
             st.avoid_dist = 0.0f; // not clear yet: restart the clear-distance count

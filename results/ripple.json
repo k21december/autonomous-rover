@@ -1,0 +1,133 @@
+{
+  "after_dc_at_sonar_peak": {
+    "dc_mean_V": 3.08762,
+    "i_sonar_A": 0.045,
+    "margin_V": 0.08758,
+    "min_V": 3.08758,
+    "motor_case": "duty90",
+    "ok": true,
+    "sonar_min_V": 3.0
+  },
+  "cases": {
+    "duty30": {
+      "back_emf_V": 1.776,
+      "duty": 0.3,
+      "i_sonar_A": 0.015
+    },
+    "duty60": {
+      "back_emf_V": 3.552,
+      "duty": 0.6,
+      "i_sonar_A": 0.015
+    },
+    "duty90": {
+      "back_emf_V": 5.328,
+      "duty": 0.9,
+      "i_sonar_A": 0.015
+    },
+    "inrush": {
+      "back_emf_V": 0.0,
+      "duty": 0.7,
+      "i_sonar_A": 0.015
+    }
+  },
+  "meets_target": true,
+  "netlist": "power/rail.cir",
+  "ngspice_version": "44.2",
+  "probe": "sonar VCC pin, v(svcc) - v(lgnd) (sonar header GND = logic GND)",
+  "results": {
+    "after": {
+      "duty30": {
+        "dc_mean_V": 3.22921,
+        "min_V": 3.22904,
+        "v40k_mV": 0.00639,
+        "vpp_mV": 0.33416
+      },
+      "duty60": {
+        "dc_mean_V": 3.22921,
+        "min_V": 3.22916,
+        "v40k_mV": 0.00115,
+        "vpp_mV": 0.07484
+      },
+      "duty90": {
+        "dc_mean_V": 3.22921,
+        "min_V": 3.22918,
+        "v40k_mV": 0.00654,
+        "vpp_mV": 0.07181
+      },
+      "inrush": {
+        "dc_mean_V": 3.22921,
+        "min_V": 3.22895,
+        "v40k_mV": 0.08306,
+        "vpp_mV": 0.58252
+      }
+    },
+    "before": {
+      "duty30": {
+        "dc_mean_V": 3.29971,
+        "min_V": 3.29547,
+        "v40k_mV": 0.47459,
+        "vpp_mV": 8.61904
+      },
+      "duty60": {
+        "dc_mean_V": 3.29969,
+        "min_V": 3.29756,
+        "v40k_mV": 0.05084,
+        "vpp_mV": 4.13464
+      },
+      "duty90": {
+        "dc_mean_V": 3.2997,
+        "min_V": 3.2969,
+        "v40k_mV": 0.57966,
+        "vpp_mV": 5.56703
+      },
+      "inrush": {
+        "dc_mean_V": 3.2997,
+        "min_V": 3.2859,
+        "v40k_mV": 7.21673,
+        "vpp_mV": 33.03266
+      }
+    }
+  },
+  "sim": {
+    "method": "gear, uic with .ic near operating point",
+    "tmax_s": 2e-08,
+    "tstart_s": 0.004,
+    "tstep_s": 1e-08,
+    "tstop_s": 0.005,
+    "window_periods_20kHz": 20,
+    "window_s": [
+      0.004,
+      0.005
+    ]
+  },
+  "target_dB": 20.0,
+  "v40k_method": "single-bin DFT at 40 kHz over the whole-period window, peak amplitude",
+  "v40k_reduction_dB": 38.95,
+  "v40k_reduction_inrush_dB": 38.78,
+  "variants": {
+    "after": {
+      "C_esr_ohm": 0.04,
+      "C_uF": 100.0,
+      "R_ohm": 4.7,
+      "corner_Hz": 338.6,
+      "desc": "+3V3 -> 4.7 ohm -> 3V3_SNS (100 uF, 40 mOhm ESR assumed) -> sonars"
+    },
+    "before": {
+      "desc": "sonars on +3V3 directly"
+    }
+  },
+  "worst_over_duty_sweep": {
+    "after": {
+      "min_V": 3.22904,
+      "v40k_case": "duty90",
+      "v40k_mV": 0.00654,
+      "vpp_mV": 0.33416
+    },
+    "before": {
+      "min_V": 3.29547,
+      "v40k_case": "duty90",
+      "v40k_mV": 0.57966,
+      "vpp_mV": 8.61904
+    }
+  }
+}
