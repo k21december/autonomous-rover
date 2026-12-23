@@ -22,6 +22,12 @@ struct Metrics {
     int missed = 0;                // front encounters still unanswered when the run ended
     int already = 0;               // front encounters that began with the controller already responding
     int side_only = 0;             // side-cone passes with no front encounter: counted, not reactions
+    // Sonar read quality (PLAN_V2 "Noise fix"). Bad read: value handed to controlStep with
+    // |reported - true| > 0.10 m, true = SonarModel::trueRange at the trigger pose (walls included, clamped).
+    long sonar_reads = 0, bad_reads = 0;
+    long false_echoes = 0;         // reads replaced by a ripple-caused early echo (0 without --ripple)
+    long dropouts = 0;             // reads that were v1 dropouts (reported r_max)
+    long bad_excl_ripple = 0;      // bad reads that were not ripple false echoes
 
     bool success() const { return goal && !collision && !timeout; }
     double rmsLateral() const;

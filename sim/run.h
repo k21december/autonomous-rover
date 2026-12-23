@@ -11,6 +11,20 @@
 
 namespace sim {
 
+// Rail-ripple -> sonar false-echo coupling (PLAN_V2 "Noise fix").
+// ASSUMPTION, no datasheet gives these: p = min(kRipplePMax, kRippleA * coupling * max(0, V40 - kRippleV0)).
+constexpr double kRippleV0 = 0.1;   // mV, 40 kHz component below which the receiver is unaffected (assumed)
+constexpr double kRippleA = 0.1;    // per mV (assumed)
+constexpr double kRipplePMax = 0.5; // cap on the per-read false-echo probability (assumed)
+
+struct RippleNoise {
+    double v40_mV[3]; // 40 kHz component at the sonar VCC pin for all 4 motors at duty 0.3, 0.6, 0.9 (ngspice)
+    double coupling = 1.0;
+};
+// V40 at mean |duty| d: piecewise linear through (0,0), (0.3,v30), (0.6,v60), (0.9,v90), clamped at 0.9.
+double rippleV40(const RippleNoise& rn, double d);
+double rippleFalseEchoP(const RippleNoise& rn, double d);
+
 struct RunConfig {
     uint32_t seed = 1;
     rover::RoverParams params{};
@@ -20,6 +34,7 @@ struct RunConfig {
     // Test hook: at popup_t a 0.1 x 0.4 m box appears popup_dist ahead of the front sonar.
     double popup_t = -1.0, popup_dist = 0.6;
     bool lidar = true; // false: lidar_m 0, lidar_fresh false, run bit-identical to v1
+    const RippleNoise* ripple = nullptr; // null: no ripple coupling (every result as before)
 };
 
 struct TrajPoint { double t; Pose pose; };

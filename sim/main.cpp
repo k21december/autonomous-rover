@@ -2,6 +2,7 @@
 //   rover_sim --map sim/maps/map01.json [--seed N] [--record out.csv] [--traj pose.csv]
 //   rover_sim --replay out.csv
 //   rover_sim --bench [--assert] [--json results/bench.json]
+//   rover_sim --bench --ripple results/ripple.json [--variant before|after --coupling X] [--json results/noise.json]
 //   --no-lidar (with --map or --bench): simulated TF-Luna off, i.e. the v1 sensor set
 #include <cstdio>
 #include <cstdlib>
@@ -15,12 +16,14 @@ static int usage() {
     std::fprintf(stderr, "usage: rover_sim --map MAP.json [--seed N] [--record OUT.csv] [--traj POSE.csv]\n"
                          "       rover_sim --replay REC.csv\n"
                          "       rover_sim --bench [--assert] [--json OUT.json]\n"
+                         "       rover_sim --bench --ripple RIPPLE.json [--variant before|after --coupling X] [--json OUT.json]\n"
                          "       --no-lidar: TF-Luna off (v1 sensors), with --map or --bench\n");
     return 2;
 }
 
 int main(int argc, char** argv) {
-    std::string map_path, record_path, replay_path, traj_path, json_path;
+    std::string map_path, record_path, replay_path, traj_path, json_path, ripple_path, variant;
+    double coupling = -1.0;
     bool bench = false, assert_thresholds = false, lidar = true;
     uint32_t seed = 1;
     for (int i = 1; i < argc; ++i) {
@@ -31,6 +34,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--replay") && has_val) replay_path = argv[++i];
         else if (!std::strcmp(argv[i], "--traj") && has_val) traj_path = argv[++i];
         else if (!std::strcmp(argv[i], "--json") && has_val) json_path = argv[++i];
+        else if (!std::strcmp(argv[i], "--ripple") && has_val) ripple_path = argv[++i];
+        else if (!std::strcmp(argv[i], "--variant") && has_val) variant = argv[++i];
+        else if (!std::strcmp(argv[i], "--coupling") && has_val) coupling = std::strtod(argv[++i], nullptr);
         else if (!std::strcmp(argv[i], "--bench")) bench = true;
         else if (!std::strcmp(argv[i], "--assert")) assert_thresholds = true;
         else if (!std::strcmp(argv[i], "--no-lidar")) lidar = false;
@@ -38,6 +44,13 @@ int main(int argc, char** argv) {
     }
     const rover::RoverParams params{};
 
+    if (!ripple_path.empty() || !variant.empty() || coupling >= 0) {
+        // --variant and --coupling go together; both or neither
+        if (!bench || ripple_path.empty() || !lidar || assert_thresholds || (variant.empty() != (coupling < 0)) ||
+            (!variant.empty() && variant != "before" && variant != "after") || (!variant.empty() && !(coupling > 0)))
+            return usage();
+        return sim::runNoiseBench(params, ripple_path, variant, coupling, json_path);
+    }
     if (bench) return sim::runBench(params, json_path, assert_thresholds, lidar);
     if (!replay_path.empty()) {
         const sim::ReplayResult r = sim::replayFile(replay_path, params);

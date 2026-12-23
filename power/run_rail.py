@@ -8,6 +8,7 @@ WINDOW_PERIODS periods of the 20 kHz PWM, resampled on a uniform TSTEP grid (ngs
 `linearize`). The 40 kHz value is a single-bin DFT at 40 kHz over that whole-period
 window: peak amplitude, not RMS. Exits non-zero on any ngspice failure or missing data.
 """
+import argparse
 import json
 import math
 import os
@@ -107,6 +108,9 @@ def ngspice_version():
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", default=OUT, help="output JSON (default results/ripple.json)")
+    out_path = ap.parse_args().out
     jobs = [(v, c, p) for v in VARIANTS for c, p in CASES.items()]
     jobs.append(("after", "sonar_peak", dict(CASES["duty90"], isns=I_SONAR_PEAK)))
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(os.cpu_count() or 4) as ex:
@@ -150,11 +154,11 @@ def main():
             "ok": peak["min_V"] >= SONAR_MIN_V,
         },
     }
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w") as f:
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    with open(out_path, "w") as f:
         json.dump(out, f, indent=2, sort_keys=True)
         f.write("\n")
-    print(f"wrote {OUT}: 40 kHz reduction {red:.1f} dB, "
+    print(f"wrote {out_path}: 40 kHz reduction {red:.1f} dB, "
           f"after DC at sonar peak {peak['dc_mean_V']:.3f} V (min {peak['min_V']:.3f} V)")
 
 

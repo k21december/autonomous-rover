@@ -197,10 +197,11 @@ double SonarModel::trueRange(const Map& m, const Pose& p, const SonarMount& s, b
     return std::clamp(best, r_min, r_max);
 }
 
-double SonarModel::measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng) const {
+double SonarModel::measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng, bool* dropped) const {
     std::uniform_real_distribution<double> u(0.0, 1.0);
     std::normal_distribution<double> n(0.0, 1.0);
     const double drop = u(rng), z = n(rng); // always draw both: fixed RNG consumption per call
+    if (dropped) *dropped = drop < p_dropout;
     if (drop < p_dropout) return r_max;
     const double r = trueRange(m, p, s);
     return std::clamp(r + z * (noise_abs + noise_rel * r), r_min, r_max);

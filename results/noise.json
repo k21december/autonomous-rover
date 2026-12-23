@@ -1,0 +1,30 @@
+{
+  "tool": "rover_sim --bench --ripple",
+  "ripple_file": "results/ripple.json",
+  "v40k_mV": {"before": {"duty30": 0.47459, "duty60": 0.05084, "duty90": 0.57966}, "after": {"duty30": 0.00639, "duty60": 0.00115, "duty90": 0.00654}},
+  "model": "p = min(p_max, a * coupling * max(0, V40(mean |duty| of previous tick) - V0)); false echo reports U(r_min, true range)",
+  "V0_mV": 0.1,
+  "a_per_mV": 0.1,
+  "p_max": 0.5,
+  "couplings": [0.25, 1, 4],
+  "lidar": true,
+  "seeds": [1, 20],
+  "params_fnv": "9afce0b3",
+  "bad_read_threshold_m": 0.1,
+  "configs": {
+    "baseline": {"runs": 200, "successes": 184, "collisions": 5, "timeouts": 11, "sonar_reads": 153147, "bad_reads": 2896, "false_echoes": 0, "dropouts": 2874, "bad_reads_excl_ripple": 2896,
+      "maps": [{"name": "map00", "successes": 20, "bad_reads": 171}, {"name": "map01", "successes": 20, "bad_reads": 209}, {"name": "map02", "successes": 20, "bad_reads": 200}, {"name": "map03", "successes": 20, "bad_reads": 247}, {"name": "map04", "successes": 20, "bad_reads": 309}, {"name": "map05", "successes": 18, "bad_reads": 302}, {"name": "map06", "successes": 11, "bad_reads": 495}, {"name": "map07", "successes": 15, "bad_reads": 338}, {"name": "map08", "successes": 20, "bad_reads": 371}, {"name": "map09", "successes": 20, "bad_reads": 254}]},
+    "before_x0.25": {"runs": 200, "successes": 153, "collisions": 20, "timeouts": 27, "sonar_reads": 165160, "bad_reads": 3887, "false_echoes": 935, "dropouts": 3101, "bad_reads_excl_ripple": 3119,
+      "maps": [{"name": "map00", "successes": 20, "bad_reads": 219}, {"name": "map01", "successes": 20, "bad_reads": 282}, {"name": "map02", "successes": 20, "bad_reads": 247}, {"name": "map03", "successes": 18, "bad_reads": 331}, {"name": "map04", "successes": 12, "bad_reads": 443}, {"name": "map05", "successes": 18, "bad_reads": 352}, {"name": "map06", "successes": 3, "bad_reads": 680}, {"name": "map07", "successes": 10, "bad_reads": 442}, {"name": "map08", "successes": 16, "bad_reads": 512}, {"name": "map09", "successes": 16, "bad_reads": 379}]},
+    "before_x1": {"runs": 200, "successes": 92, "collisions": 64, "timeouts": 44, "sonar_reads": 183965, "bad_reads": 7369, "false_echoes": 4765, "dropouts": 3301, "bad_reads_excl_ripple": 3322,
+      "maps": [{"name": "map00", "successes": 20, "bad_reads": 388}, {"name": "map01", "successes": 17, "bad_reads": 797}, {"name": "map02", "successes": 17, "bad_reads": 714}, {"name": "map03", "successes": 8, "bad_reads": 593}, {"name": "map04", "successes": 2, "bad_reads": 663}, {"name": "map05", "successes": 14, "bad_reads": 935}, {"name": "map06", "successes": 2, "bad_reads": 1195}, {"name": "map07", "successes": 0, "bad_reads": 487}, {"name": "map08", "successes": 6, "bad_reads": 1052}, {"name": "map09", "successes": 6, "bad_reads": 545}]},
+    "before_x4": {"runs": 200, "successes": 11, "collisions": 112, "timeouts": 77, "sonar_reads": 165375, "bad_reads": 18404, "false_echoes": 18233, "dropouts": 2711, "bad_reads_excl_ripple": 2725,
+      "maps": [{"name": "map00", "successes": 9, "bad_reads": 2141}, {"name": "map01", "successes": 0, "bad_reads": 2861}, {"name": "map02", "successes": 1, "bad_reads": 3036}, {"name": "map03", "successes": 0, "bad_reads": 787}, {"name": "map04", "successes": 0, "bad_reads": 820}, {"name": "map05", "successes": 1, "bad_reads": 3056}, {"name": "map06", "successes": 0, "bad_reads": 3144}, {"name": "map07", "successes": 0, "bad_reads": 483}, {"name": "map08", "successes": 0, "bad_reads": 1631}, {"name": "map09", "successes": 0, "bad_reads": 445}]},
+    "after_x0.25": {"runs": 200, "successes": 184, "collisions": 5, "timeouts": 11, "sonar_reads": 153147, "bad_reads": 2896, "false_echoes": 0, "dropouts": 2874, "bad_reads_excl_ripple": 2896,
+      "maps": [{"name": "map00", "successes": 20, "bad_reads": 171}, {"name": "map01", "successes": 20, "bad_reads": 209}, {"name": "map02", "successes": 20, "bad_reads": 200}, {"name": "map03", "successes": 20, "bad_reads": 247}, {"name": "map04", "successes": 20, "bad_reads": 309}, {"name": "map05", "successes": 18, "bad_reads": 302}, {"name": "map06", "successes": 11, "bad_reads": 495}, {"name": "map07", "successes": 15, "bad_reads": 338}, {"name": "map08", "successes": 20, "bad_reads": 371}, {"name": "map09", "successes": 20, "bad_reads": 254}]},
+    "after_x1": {"runs": 200, "successes": 184, "collisions": 5, "timeouts": 11, "sonar_reads": 153147, "bad_reads": 2896, "false_echoes": 0, "dropouts": 2874, "bad_reads_excl_ripple": 2896,
+      "maps": [{"name": "map00", "successes": 20, "bad_reads": 171}, {"name": "map01", "successes": 20, "bad_reads": 209}, {"name": "map02", "successes": 20, "bad_reads": 200}, {"name": "map03", "successes": 20, "bad_reads": 247}, {"name": "map04", "successes": 20, "bad_reads": 309}, {"name": "map05", "successes": 18, "bad_reads": 302}, {"name": "map06", "successes": 11, "bad_reads": 495}, {"name": "map07", "successes": 15, "bad_reads": 338}, {"name": "map08", "successes": 20, "bad_reads": 371}, {"name": "map09", "successes": 20, "bad_reads": 254}]},
+    "after_x4": {"runs": 200, "successes": 184, "collisions": 5, "timeouts": 11, "sonar_reads": 153147, "bad_reads": 2896, "false_echoes": 0, "dropouts": 2874, "bad_reads_excl_ripple": 2896,
+      "maps": [{"name": "map00", "successes": 20, "bad_reads": 171}, {"name": "map01", "successes": 20, "bad_reads": 209}, {"name": "map02", "successes": 20, "bad_reads": 200}, {"name": "map03", "successes": 20, "bad_reads": 247}, {"name": "map04", "successes": 20, "bad_reads": 309}, {"name": "map05", "successes": 18, "bad_reads": 302}, {"name": "map06", "successes": 11, "bad_reads": 495}, {"name": "map07", "successes": 15, "bad_reads": 338}, {"name": "map08", "successes": 20, "bad_reads": 371}, {"name": "map09", "successes": 20, "bad_reads": 254}]}
+  }
+}

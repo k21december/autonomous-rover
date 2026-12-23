@@ -13261,6 +13261,134 @@
 		)
 	)
 )
+	(symbol
+	(lib_name "Device:R")
+	(lib_id "Device:R")
+	(at 241.3 368.3 0)
+	(unit 1)
+	(exclude_from_sim no)
+	(in_bom yes)
+	(on_board yes)
+	(dnp no)
+	(uuid "aadeb86e-cd41-4efd-a064-00231d0d5627")
+	(property "Reference" "R20"
+		(at 241.3 364.49 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Value" "4.7 0.125W"
+		(at 241.3 372.11 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Footprint" "Resistor_SMD:R_0805_2012Metric"
+		(at 241.3 368.3 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(hide yes)
+		)
+	)
+	(property "Datasheet" "~"
+		(at 241.3 368.3 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(hide yes)
+		)
+	)
+	(pin "1"
+	(uuid "5e386e95-6685-47e9-8b6e-3060f518160d")
+)
+	(pin "2"
+	(uuid "b26114d8-a699-482c-baea-74624df15f7f")
+)
+	(instances
+		(project "rover"
+			(path "/40a01e33-331d-4bc6-a0df-4028d561d201"
+				(reference "R20")
+				(unit 1)
+			)
+		)
+	)
+)
+	(symbol
+	(lib_name "Device:C_Polarized")
+	(lib_id "Device:C_Polarized")
+	(at 261.62 368.3 0)
+	(unit 1)
+	(exclude_from_sim no)
+	(in_bom yes)
+	(on_board yes)
+	(dnp no)
+	(uuid "21614291-8334-4507-a5d2-98fc9f0c7268")
+	(property "Reference" "C42"
+		(at 261.62 364.49 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Value" "100uF 6.3V polymer"
+		(at 261.62 372.11 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Footprint" "Capacitor_Tantalum_SMD:CP_EIA-3528-21_Kemet-B"
+		(at 261.62 368.3 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(hide yes)
+		)
+	)
+	(property "Datasheet" "~"
+		(at 261.62 368.3 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(hide yes)
+		)
+	)
+	(property "MPN" "KEMET T520B107M006ATE040"
+	(id 0)
+	(at 261.62 368.3 0)
+	(effects
+		(font
+			(size 1.27 1.27)
+		)
+		(hide yes)
+	)
+)
+	(pin "1"
+	(uuid "63d70b8c-c17b-49a4-a0df-8bd91030cf51")
+)
+	(pin "2"
+	(uuid "6afb6a9e-8e41-476e-8189-0a8380fb68bd")
+)
+	(instances
+		(project "rover"
+			(path "/40a01e33-331d-4bc6-a0df-4028d561d201"
+				(reference "C42")
+				(unit 1)
+			)
+		)
+	)
+)
 	(symbol_instances
 		(path "/40a01e33-331d-4bc6-a0df-4028d561d201/50ba21fa-87f7-4a3c-a048-d1284e0542cb"
 			(reference "J1")
@@ -13849,6 +13977,18 @@
 			(unit 1)
 			(value "10k")
 			(footprint "Resistor_SMD:R_0603_1608Metric")
+		)
+		(path "/40a01e33-331d-4bc6-a0df-4028d561d201/aadeb86e-cd41-4efd-a064-00231d0d5627"
+			(reference "R20")
+			(unit 1)
+			(value "4.7 0.125W")
+			(footprint "Resistor_SMD:R_0805_2012Metric")
+		)
+		(path "/40a01e33-331d-4bc6-a0df-4028d561d201/21614291-8334-4507-a5d2-98fc9f0c7268"
+			(reference "C42")
+			(unit 1)
+			(value "100uF 6.3V polymer")
+			(footprint "Capacitor_Tantalum_SMD:CP_EIA-3528-21_Kemet-B")
 		)
 )
 	(wire
@@ -16841,6 +16981,46 @@
 	)
 	(uuid "e8571c26-db68-4505-84df-af9039a45e8c")
 )
+	(wire
+	(pts
+		(xy 241.3 364.49) (xy 241.3 361.95)
+	)
+	(stroke
+		(width 0)
+		(type default)
+	)
+	(uuid "9e0ca8e1-e766-402e-b7c5-d5126efe04c7")
+)
+	(wire
+	(pts
+		(xy 241.3 372.11) (xy 241.3 374.65)
+	)
+	(stroke
+		(width 0)
+		(type default)
+	)
+	(uuid "4b154869-a11c-4777-a773-abb9e3b84072")
+)
+	(wire
+	(pts
+		(xy 261.62 364.49) (xy 261.62 361.95)
+	)
+	(stroke
+		(width 0)
+		(type default)
+	)
+	(uuid "25b9ab5e-ba61-4787-b0fe-58618bb43786")
+)
+	(wire
+	(pts
+		(xy 261.62 372.11) (xy 261.62 374.65)
+	)
+	(stroke
+		(width 0)
+		(type default)
+	)
+	(uuid "ea8d9d7e-0d44-4edf-b5d1-b4ba1455d3fd")
+)
 	(label "MOT_FL_PWM"
 		(at 322.58 241.3 0)
 		(effects
@@ -17472,36 +17652,6 @@
 		(uuid "1d13585e-c763-490d-a509-469d33e90a94")
 	)
 	(label "+3V3"
-		(at 43.18 327.66 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "ce21de42-fa29-4ab9-92fd-dbe293387749")
-	)
-	(label "+3V3"
-		(at 93.98 327.66 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "216b2ed8-b2cc-4cb1-990b-e6b7608ed9cc")
-	)
-	(label "+3V3"
-		(at 144.78 327.66 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "0fb522dd-b476-479c-bf2c-dc3cae0656ae")
-	)
-	(label "+3V3"
 		(at 195.58 327.66 180)
 		(effects
 			(font
@@ -17510,36 +17660,6 @@
 			(justify right bottom)
 		)
 		(uuid "dbf8f0ed-d60f-444b-92c9-5dec99d369d6")
-	)
-	(label "+3V3"
-		(at 50.8 361.95 90)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify left bottom)
-		)
-		(uuid "a458f141-4ba6-43d6-a317-97ad1ea1e939")
-	)
-	(label "+3V3"
-		(at 101.6 361.95 90)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify left bottom)
-		)
-		(uuid "52fcd478-e2a9-40c9-aa2d-b55f864f3087")
-	)
-	(label "+3V3"
-		(at 152.4 361.95 90)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify left bottom)
-		)
-		(uuid "2165e0a5-22f6-43a6-b360-60facdcdb7d6")
 	)
 	(label "+3V3"
 		(at 203.2 361.95 90)
@@ -19890,6 +20010,106 @@
 			(justify right bottom)
 		)
 		(uuid "5f15bfc3-e924-40a9-89c1-2f61eccb1e73")
+	)
+	(label "3V3_SNS"
+		(at 43.18 327.66 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "385ba206-5273-42b7-996d-a67913212c3e")
+	)
+	(label "3V3_SNS"
+		(at 93.98 327.66 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "798d721d-b15d-4386-ac8a-8a89b1d16bed")
+	)
+	(label "3V3_SNS"
+		(at 144.78 327.66 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "a76fc2e2-b0c4-4955-89a0-fb0ce4253998")
+	)
+	(label "3V3_SNS"
+		(at 50.8 361.95 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "4f3f30ce-b064-4f4b-beff-1ceb56b94f6a")
+	)
+	(label "3V3_SNS"
+		(at 101.6 361.95 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "ee03f74a-2c44-4e05-91ca-0dae759c07c2")
+	)
+	(label "3V3_SNS"
+		(at 152.4 361.95 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "24b2e003-c09d-455d-9f9b-8341370d2dd1")
+	)
+	(label "+3V3"
+		(at 241.3 361.95 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "fb881df6-1996-4080-a2cc-bf6ebce65356")
+	)
+	(label "3V3_SNS"
+		(at 241.3 374.65 270)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "b60e33ea-23aa-4110-9b5c-abd0115cd62c")
+	)
+	(label "3V3_SNS"
+		(at 261.62 361.95 90)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "2c3febc9-2735-4e5e-abb7-a7d3931e9958")
+	)
+	(label "GND"
+		(at 261.62 374.65 270)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "dd85aa7c-d339-415b-97e0-0b63d6ff2847")
 	)
 	(no_connect
 	(at 320.04 203.2)

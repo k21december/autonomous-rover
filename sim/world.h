@@ -58,7 +58,8 @@ struct SonarModel {
     double p_dropout = 0.02;                   // reports r_max
     // Noise-free nearest hit inside the cone, clamped to [r_min, r_max].
     double trueRange(const Map& m, const Pose& p, const SonarMount& s, bool walls = true) const;
-    double measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng) const;
+    // *dropped (if given) is set to whether this read was a dropout.
+    double measure(const Map& m, const Pose& p, const SonarMount& s, std::mt19937& rng, bool* dropped = nullptr) const;
 };
 
 extern const SonarMount kSonarMounts[3]; // left, front, right

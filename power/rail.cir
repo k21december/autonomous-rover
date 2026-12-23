@@ -99,7 +99,7 @@ Ccmp   cmp 0 2n
 Rdirect in out 1u
 .ends
 .subckt sns_after in out lgnd
-* fix candidate: 4.7 R + 100 uF into 3V3_SNS (part type not chosen yet; ESR assumed)
+* fix: R20 4.7 R + C42 100 uF into 3V3_SNS (C42 = KEMET T520B107M006ATE040 polymer, 40 mOhm max ESR)
 Rf  in out 4.7
 Cf  out cfe 100u
 Rcf cfe cfl 40m

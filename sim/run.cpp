@@ -1,6 +1,7 @@
 #include "run.h"
 #include "rover/lidar_frame.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace sim {
@@ -18,6 +19,19 @@ constexpr double kGyroBiasMax = 0.02;    // rad/s, constant bias drawn from U(-m
 constexpr double kVbatNoise = 0.03;      // V, ADC noise on the battery reading
 
 } // namespace
+
+double rippleV40(const RippleNoise& rn, double d) {
+    // shortcut: ngspice ran all 4 motors at one duty; mean |duty| stands in for mixed duties, and the 7.2 mV
+    // start-up inrush case is not used, which understates 'before'. Upgrade: per-motor duty cases in rail.cir.
+    d = std::clamp(d, 0.0, 0.9);
+    const double xs[4] = {0.0, 0.3, 0.6, 0.9}, ys[4] = {0.0, rn.v40_mV[0], rn.v40_mV[1], rn.v40_mV[2]};
+    const int i = std::min(2, static_cast<int>(d / 0.3));
+    return ys[i] + (d - xs[i]) / 0.3 * (ys[i + 1] - ys[i]);
+}
+
+double rippleFalseEchoP(const RippleNoise& rn, double d) {
+    return std::min(kRipplePMax, kRippleA * rn.coupling * std::max(0.0, rippleV40(rn, d) - kRippleV0));
+}
 
 RunResult runSim(const Map& map, const RunConfig& cfg) {
     const rover::RoverParams& p = cfg.params;
@@ -50,6 +64,12 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
     bool lidar_new = false; // a frame arrived since the previous control tick
     long n_phys = 0;
 
+    // Ripple false echoes get their own RNG too, with 2 draws per sonar read whatever p is: the main stream is
+    // untouched, and before/after variants see the same random numbers (common random numbers).
+    std::mt19937 noise_rng(cfg.seed ^ 0x85EBCA6Bu);
+    std::uniform_real_distribution<double> noise_uni(0.0, 1.0);
+    float last_duty[rover::MOTOR_COUNT] = {0.0f, 0.0f, 0.0f, 0.0f}; // duties held during the previous tick
+
     RunResult res;
     Metrics& m = res.metrics;
     m.d_slow = p.d_slow;
@@ -64,7 +84,29 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
         in.dt = static_cast<float>(kStepsPerTick * kPhysicsDt);
         if (k > 0) {
             const int j = static_cast<int>((k - 1) % 3);
-            held_range[j] = static_cast<float>(sonar.measure(trigger_popup ? world : map, trigger_pose, kSonarMounts[j], rng));
+            const Map& w = trigger_popup ? world : map;
+            bool dropped = false;
+            double r = sonar.measure(w, trigger_pose, kSonarMounts[j], rng, &dropped);
+            const double r_true = sonar.trueRange(w, trigger_pose, kSonarMounts[j]);
+            const double u_event = noise_uni(noise_rng), u_range = noise_uni(noise_rng);
+            bool false_echo = false;
+            if (cfg.ripple) {
+                // The echo was listened for during the previous tick, under the duties held then.
+                double d = 0.0;
+                for (float dt : last_duty) d += std::fabs(dt);
+                d /= rover::MOTOR_COUNT;
+                if (u_event < rippleFalseEchoP(*cfg.ripple, d)) { // early echo: uniform between r_min and the truth
+                    r = sonar.r_min + u_range * (r_true - sonar.r_min);
+                    false_echo = true;
+                }
+            }
+            held_range[j] = static_cast<float>(r);
+            const bool bad = std::fabs(static_cast<double>(held_range[j]) - r_true) > 0.10;
+            ++m.sonar_reads;
+            m.bad_reads += bad;
+            m.false_echoes += false_echo;
+            m.dropouts += dropped && !false_echo; // a false echo arrives first, so that read is not a dropout
+            m.bad_excl_ripple += bad && !false_echo;
             in.range_fresh[j] = true;
         }
         trigger_pose = pose;
@@ -80,6 +122,7 @@ RunResult runSim(const Map& map, const RunConfig& cfg) {
         const rover::MotorCommands out = rover::controlStep(in, st, p);
         if (cfg.record) writeRecordRow(cfg.record, k, in, out);
         m.controlOutput(t, out.dbg);
+        for (int i = 0; i < rover::MOTOR_COUNT; ++i) last_duty[i] = out.duty[i];
         res.traj.push_back({t, pose});
         if (m.goal || m.collision || m.timeout) break; // last output recorded, then stop
 
