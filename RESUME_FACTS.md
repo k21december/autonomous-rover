@@ -1,5 +1,7 @@
 # Resume facts: autonomous-rover (v1 + v2)
 
+Supersedes the v1-only version on main (`f73d584`). That version quoted v1 numbers from `results/bench.json`, which now holds v2 results; the v1 numbers here come from `results/bench_v1.json`, which ctest reproduces exactly.
+
 Rules for this file:
 - Each number is copied from the committed file named in its row, and the check command in that row reproduces it.
 - Every claim is labelled **simulated** (it comes from a model) or **designed** (a design file that passes its tool checks). **No claim is hardware-measured.** Nothing was built, flashed, programmed, fabricated, printed, ordered or quoted.
@@ -12,6 +14,7 @@ Run `source scripts/env.sh` first. `bash scripts/check.sh` runs every check belo
 | Claim | Label | Number | Source file | Check |
 |---|---|---|---|---|
 | Obstacle-avoidance success, sonar only, 10 fixed maps x 20 seeds | simulated | 184/200 (92.0 %), 8 collisions, 8 timeouts | `results/bench_v1.json` `overall` | `ctest --test-dir build -R bench_v1_reproduces` |
+| Per-map and path error, v1 | simulated | 8 of 10 maps 20/20; map06 (dead-end) 12/20, all timeouts; map07 (clutter) 12/20, all 8 collisions; empty-map RMS lateral error 0.010 m (limit 0.10 m); all maps mean \|y\| 0.139 m, RMS 0.199 m | `results/bench_v1.json` `maps`, `overall` | same |
 | Front reaction time, v1 | simulated | median 55 ms, p95 109 ms (254 reactions) | `results/bench_v1.json` `overall` | same |
 | Record/replay of the shared `controlStep()` | simulated | bit-identical, 0 mismatches | — (pass/fail) | `replay` step |
 | ESP32 firmware (PlatformIO, esp32dev) | designed | compiles, never flashed | — | `firmware` step |
