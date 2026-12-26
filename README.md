@@ -1,5 +1,39 @@
 # autonomous-rover
 
+An ESP32 skid-steer rover, designed end to end and tested in simulation. One C++17 function, `controlStep()`, is compiled into both the ESP32 firmware and a desktop closed-loop simulator, so the code that was benchmarked is the code that would run on the board. Around it: a KiCad PCB, a parametric Onshape chassis built through the REST API, and, in v2, a TF-Luna lidar, an iCE40 FPGA sonar timer, an SD logger and an RC filter on the sonar supply.
+
+Built by Krishaan Somwanshi. Every number below is checked against its source file by `bash scripts/check.sh`. Resume-safe claims, each labelled simulated or designed: [RESUME_FACTS.md](RESUME_FACTS.md). v2 plan: [PLAN_V2.md](PLAN_V2.md).
+
+## Simulated vs real
+
+Nothing in this repo was built. No board was assembled, flashed, programmed, fabricated, printed, ordered or quoted, and no number was measured on real parts.
+
+- **Simulated** (numbers from a model): obstacle-avoidance success, reaction times and lateral error (desktop simulator with motor, chassis and sensor noise models); the FPGA timer (Verilog testbench); supply ripple (ngspice); bad sonar reads (noise bench, coupling constants assumed).
+- **Designed** (files that pass their tool checks): ESP32 firmware (compiles, never flashed), PCB (ERC/DRC clean, Gerbers exported, never fabricated), FPGA bitstream (built, never programmed), Onshape chassis (clearances measured on the CAD solids, never printed).
+- **Skipped in v2**: loop timing on QEMU (Phase 4) and the v2 PCB layout (Phase 6). The PCB is still the v1 board, and the sonar filter exists only in the schematic.
+- **v1** is the sonar-only version. It was simulated and designed, not built, same as v2.
+
+The full item-by-item table is in [Simulated vs built](#simulated-vs-built).
+
+## At a glance
+
+All simulated or designed, see above.
+
+| Measure | v1 (sonar only) | v2 (lidar + lidarGuard) | Source |
+|---|---|---|---|
+| Success, 10 fixed maps x 20 seeds | 184/200 | 184/200 | `results/bench_v1.json`, `results/bench.json` |
+| Collisions / timeouts in those 200 runs | 8 / 8 | 5 / 11 | same |
+| Front reaction time, median / p95 | 55 / 109 ms | 43 / 90 ms | same |
+| Held-out seeds 21-520 (5000 runs) | 4547 | 4682 | `results/heldout.json` |
+| Held-out seeds 521-1020 (5000 runs) | 4538 | 4663 | `results/heldout.json` |
+| Clutter map, held-out seeds 21-520 (500 runs) | 199 | 334 | `results/heldout.json` |
+
+| v2 design item | Value | Source |
+|---|---|---|
+| iCE40UP5K sonar timer | 522 LUTs, 688 of 5280 logic cells, Fmax 28.82 MHz against a 12 MHz clock | `results/fpga_summary.json` |
+| Sonar supply ripple at 40 kHz, before / after the 4.7 Ω + 100 µF filter | 0.580 / 0.0065 mV, 38.95 dB lower (target 20 dB) | `results/ripple.json` |
+| PCB (v1 layout) | 80 x 60 mm, 2 layers, ERC 0, DRC 0 errors, 0 unconnected | [Hardware status](#hardware-status) |
+
 ## Overview
 
 A 4-wheel skid-steer ESP32 rover. It drives along a straight reference line (y = 0) toward a goal line at x = 3.5 m, steers around obstacles seen by three ultrasonic sensors, then comes back to the line. The arena is 4.0 x 1.6 m with walls. A run counts as a success if the rover reaches the goal within 30 s without touching anything.
